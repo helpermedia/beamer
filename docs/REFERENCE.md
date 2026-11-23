@@ -776,7 +776,19 @@ Audio Units have no such call, so their wrappers do not tell the host. The neare
 
 #### Curves
 
-A `Curve` is a curve through points the user places, for a `State` field: a velocity curve, the response of a controller, a transfer function. It maps a value from 0.0 to 1.0 to another one from 0.0 to 1.0. Between its points it runs straight (`CurveShape::Linear`) or smooth (`CurveShape::Smooth`, the default). The smooth shape is a monotone cubic (Fritsch-Carlson): smooth at every point, but between two points it stays between their values, so it never leaves 0.0 to 1.0 and never falls where the points rise. Before the first point the curve holds that point's value, after the last one too.
+A `Curve` is a curve through points the user places, for a `State` field: a velocity curve, the response of a controller, a transfer function. It maps a value from 0.0 to 1.0 to another one from 0.0 to 1.0. Before the first point the curve holds that point's value, after the last one too. Between its points it runs as its shape says, which belongs to the whole curve:
+
+| Shape | JSON | Between its points |
+|-------|------|--------------------|
+| `CurveShape::Linear` | `linear` | Straight lines from point to point |
+| `CurveShape::Monotone` (the default) | `monotone` | A monotone cubic (Fritsch-Carlson): smooth at every point, but between two points it stays between their values, so it never falls where the points rise |
+| `CurveShape::CatmullRom` | `catmull_rom` | Smooth through every point with the slope of its two neighbors. Can overshoot a point and turn back |
+| `CurveShape::Natural` | `natural` | Smooth through every point with no bend at the two ends. Can overshoot a point and turn back |
+| `CurveShape::BSpline` | `b_spline` | Through the first and the last point only, drawn toward the others and inside their hull. Two points give a line, three a quadratic, more a cubic |
+| `CurveShape::Bezier` | `bezier` | Through every point with the two handles of each. An automatic handle follows the monotone slope, so with only automatic handles the curve is the monotone one |
+| `CurveShape::Bend` | `bend` | An exponential bow per segment, as the bend of its first point says (from `-Curve::MAX_BEND` to `Curve::MAX_BEND`, 0.98). A positive bend starts fast. Stays between the values of its points |
+
+Whatever the shape, the value stays from 0.0 to 1.0: a shape that overshoots is clamped there. A point holds its bend and its two Bezier handles whatever the shape, so switching to another shape and back loses nothing.
 
 ```rust
 #[beamer::group]
@@ -803,15 +815,19 @@ let velocity = curve.value_at(note_on.velocity as f64) as f32;
 | `Curve::identity()` | The straight line from (0, 0) to (1, 1), also `Curve::default()` |
 | `curve.value_at(x)` | The value at `x`, from 0.0 to 1.0. A NaN gives the value of the first point |
 | `curve.points()`, `curve.shape()` | The points sorted by x, the shape |
-| `CurvePoint::new(x, y)` | A point, both coordinates from 0.0 to 1.0 |
+| `CurvePoint::new(x, y)` | A point, both coordinates from 0.0 to 1.0, straight after it, with automatic aligned handles |
+| `point.with_bend(bend)` | The point with the bend of the segment after it, for `CurveShape::Bend` |
+| `point.with_handles(before, after)` | The point with its Bezier handles, each an `Option<CurveHandle>`; `None` makes one automatic |
+| `point.with_aligned(aligned)` | The point with its handles aligned or not: aligned handles keep opposite directions when an editor moves one (true by default) |
+| `CurveHandle::new(dx, dy)` | A Bezier handle as an offset from its point: the one before it points left (`dx` at most 0.0), the one after it right |
 
-**Checked on the way in:** a curve needs at least two points, sorted by x with no two closer than `Curve::MIN_POINT_DISTANCE` (1e-9), both coordinates from 0.0 to 1.0. `Curve::new()` checks this and so does loading from JSON, so a saved state or a web UI cannot hand the audio thread a broken curve. A saved entry that does not fit is logged and the field goes back to its default. A value the page sets that does not fit is answered with the value in effect.
+**Checked on the way in:** a curve needs at least two points, sorted by x with no two closer than `Curve::MIN_POINT_DISTANCE` (1e-9), both coordinates from 0.0 to 1.0, each bend from `-Curve::MAX_BEND` to `Curve::MAX_BEND` and each handle finite and pointing away from its point. A handle may reach beyond its segment or above 1.0: it is kept as set, while the curve uses it scaled along its direction until its x stays within the segment and its y within 0.0 to 1.0, so the curve stays a function of x. `Curve::new()` checks this and so does loading from JSON, so a saved state or a web UI cannot hand the audio thread a broken curve. A saved entry that does not fit is logged and the field goes back to its default. A value the page sets that does not fit is answered with the value in effect.
 
-**JSON:** a curve is saved and reaches the page as its shape and its points: `{"shape":"smooth","points":[{"x":0.0,"y":0.0},{"x":1.0,"y":1.0}]}`. The generated model types of a page declare `Curve`, `CurveShape` and `CurvePoint`, with no derive in the plugin.
+**JSON:** a curve is saved and reaches the page as its shape and its points: `{"shape":"monotone","points":[{"x":0.0,"y":0.0},{"x":1.0,"y":1.0}]}`. A point leaves out what it does not set (a bend of 0.0, automatic handles, aligned handles), otherwise it reads `{"x":0.5,"y":0.7,"bend":0.4,"before":{"dx":-0.1,"dy":-0.05},"aligned":false}`; a handle that is null is automatic. The generated model types of a page declare `Curve`, `CurveShape`, `CurvePoint` and `CurveHandle`, with no derive in the plugin.
 
-**Limits:** both axes are 0.0 to 1.0; another range, such as -1.0 to 1.0 for a waveshaper or note numbers, is mapped by the plugin. A curve is a function of x: each input has one output, so no loops or free paths. `value_at()` is cheap (a search among the points and a few multiplications), so it can run per sample; a plugin that calls it for every sample of a block may fill a table of its own when the curve changes.
+**Limits:** both axes are 0.0 to 1.0; another range, such as -1.0 to 1.0 for a waveshaper or note numbers, is mapped by the plugin. A curve is a function of x: each input has one output, so no loops or free paths. `value_at()` is cheap and allocates nothing: a search among the points and a few multiplications, for B-spline and Bezier a fixed 48 halvings to find where the curve reaches the value. Everything else is computed when the curve is created, so it can run per sample; a plugin that calls it for every sample of a block may fill a table of its own when the curve changes.
 
-**In the editor:** the page draws the curve and edits its points itself, then sets the field as a whole. To draw what the processor plays it computes the same shapes: the editor of the `midi-transform` example has them in TypeScript (`webview/src/curve.ts`) together with the edits of a point editor that keep the points valid. Its tests check them against values of the Rust tests.
+**In the editor:** the page draws the curve and edits its points itself, then sets the field as a whole. To draw what the processor plays it computes the same shapes: the editor of the `midi-transform` example has them in TypeScript (`webview/src/curve/`) together with the edits of a point editor that keep the points valid. A point added from the keyboard goes on the curve, which keeps the sound exactly for Linear and Bend (the segment's bend is split in two). Bezier keeps it too (the segment is split at the new point, whose handles and its neighbors' take the split's values) unless both handles of the segment reach over most of it: a handle of the split may then reach past its part and is shortened, so the curve changes near the new point, by several velocities when both handles reach over nearly all of the segment. For Monotone, Catmull-Rom and Natural the curve around it changes slightly, a B-spline gets the new control point between its two neighbors. Removing a point merges the bends of its two segments. The editor's tests check the shapes against values of the Rust tests.
 
 #### Low-Level Traits
 

@@ -83,7 +83,7 @@ pub use channel_layouts::{validate_layouts, BusLayout, ChannelSet, Layout};
 pub use assets::{EmbeddedAsset, EmbeddedAssets};
 pub use config::{Config, FourCharCode, MidiProtocol};
 pub use conversion_buffers::ConversionBuffers;
-pub use curve::{Curve, CurveError, CurvePoint, CurveShape};
+pub use curve::{Curve, CurveError, CurveHandle, CurvePoint, CurveShape};
 pub use bypass::{BypassAction, BypassHandler, BypassState, CrossfadeCurve};
 pub use host_notifier::{HostChangeTarget, HostChanges, HostNotifier};
 pub use handover::{Handover, HandoverReader};

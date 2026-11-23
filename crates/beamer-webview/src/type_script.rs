@@ -787,9 +787,56 @@ impl TypeScript for beamer_core::CurvePoint {
             "CurvePoint",
             Some("A point of a `Curve`, both coordinates from 0.0 to 1.0."),
             |types| {
+                let handle = <Option<beamer_core::CurveHandle>>::type_script(types);
                 TsType::Object(vec![
                     __private::field("x", Some("The value that goes in."), false, f64::type_script(types)),
                     __private::field("y", Some("The value that comes out."), false, f64::type_script(types)),
+                    __private::field(
+                        "bend",
+                        Some(
+                            "The bend of the segment after the point, from -0.98 to 0.98. 0.0\n\
+                             runs straight, a positive bend starts fast. The last point has no\n\
+                             segment after it and ignores it.",
+                        ),
+                        true,
+                        f64::type_script(types),
+                    ),
+                    __private::field(
+                        "before",
+                        Some("The Bezier handle before the point, null for an automatic handle."),
+                        true,
+                        handle.clone(),
+                    ),
+                    __private::field(
+                        "after",
+                        Some("The Bezier handle after the point, null for an automatic handle."),
+                        true,
+                        handle,
+                    ),
+                    __private::field(
+                        "aligned",
+                        Some(
+                            "Whether the two handles keep opposite directions when one of them\n\
+                             moves. True when left out.",
+                        ),
+                        true,
+                        bool::type_script(types),
+                    ),
+                ])
+            },
+        )
+    }
+}
+
+impl TypeScript for beamer_core::CurveHandle {
+    fn type_script(types: &mut TypeScriptTypes) -> TsType {
+        types.named::<Self>(
+            "CurveHandle",
+            Some("A Bezier handle of a `CurvePoint`, as an offset from the point."),
+            |types| {
+                TsType::Object(vec![
+                    __private::field("dx", Some("The offset by x."), false, f64::type_script(types)),
+                    __private::field("dy", Some("The offset by y."), false, f64::type_script(types)),
                 ])
             },
         )
@@ -806,7 +853,36 @@ impl TypeScript for beamer_core::CurveShape {
                 ),
                 __private::member(
                     Some("Smooth through every point without overshooting them: a monotone cubic."),
-                    __private::literal("smooth"),
+                    __private::literal("monotone"),
+                ),
+                __private::member(
+                    Some(
+                        "Smooth through every point with the slope of its two neighbors: a\n\
+                         Catmull-Rom spline. Can overshoot and turn between two points.",
+                    ),
+                    __private::literal("catmull_rom"),
+                ),
+                __private::member(
+                    Some(
+                        "Smooth through every point with no bend at the two ends: a natural\n\
+                         cubic spline. Can overshoot and turn between two points.",
+                    ),
+                    __private::literal("natural"),
+                ),
+                __private::member(
+                    Some(
+                        "Through the first and the last point, drawn toward the others as\n\
+                         control points: a clamped uniform B-spline.",
+                    ),
+                    __private::literal("b_spline"),
+                ),
+                __private::member(
+                    Some("Through every point with the Bezier handles of the points."),
+                    __private::literal("bezier"),
+                ),
+                __private::member(
+                    Some("An exponential bow per segment, as the bend of its first point says."),
+                    __private::literal("bend"),
                 ),
             ])
         })
@@ -1213,12 +1289,51 @@ mod tests {
              /** Straight lines from point to point. */\n  \
              | \"linear\"\n  \
              /** Smooth through every point without overshooting them: a monotone cubic. */\n  \
-             | \"smooth\";\n\
+             | \"monotone\"\n  \
+             /**\n   \
+             * Smooth through every point with the slope of its two neighbors: a\n   \
+             * Catmull-Rom spline. Can overshoot and turn between two points.\n   \
+             */\n  \
+             | \"catmull_rom\"\n  \
+             /**\n   \
+             * Smooth through every point with no bend at the two ends: a natural\n   \
+             * cubic spline. Can overshoot and turn between two points.\n   \
+             */\n  \
+             | \"natural\"\n  \
+             /**\n   \
+             * Through the first and the last point, drawn toward the others as\n   \
+             * control points: a clamped uniform B-spline.\n   \
+             */\n  \
+             | \"b_spline\"\n  \
+             /** Through every point with the Bezier handles of the points. */\n  \
+             | \"bezier\"\n  \
+             /** An exponential bow per segment, as the bend of its first point says. */\n  \
+             | \"bend\";\n\
              \n\
              /** A point of a `Curve`, both coordinates from 0.0 to 1.0. */\n\
              export interface CurvePoint {\n  \
              /** The value that goes in. */\n  x: number;\n  \
-             /** The value that comes out. */\n  y: number;\n}\n"
+             /** The value that comes out. */\n  y: number;\n  \
+             /**\n   \
+             * The bend of the segment after the point, from -0.98 to 0.98. 0.0\n   \
+             * runs straight, a positive bend starts fast. The last point has no\n   \
+             * segment after it and ignores it.\n   \
+             */\n  \
+             bend?: number;\n  \
+             /** The Bezier handle before the point, null for an automatic handle. */\n  \
+             before?: CurveHandle | null;\n  \
+             /** The Bezier handle after the point, null for an automatic handle. */\n  \
+             after?: CurveHandle | null;\n  \
+             /**\n   \
+             * Whether the two handles keep opposite directions when one of them\n   \
+             * moves. True when left out.\n   \
+             */\n  \
+             aligned?: boolean;\n}\n\
+             \n\
+             /** A Bezier handle of a `CurvePoint`, as an offset from the point. */\n\
+             export interface CurveHandle {\n  \
+             /** The offset by x. */\n  dx: number;\n  \
+             /** The offset by y. */\n  dy: number;\n}\n"
         );
         assert!(types.errors().is_empty());
     }

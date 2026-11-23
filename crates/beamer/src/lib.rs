@@ -262,7 +262,7 @@ pub mod prelude {
         // Parameter smoothing.
         Smoother, SmoothingStyle,
         // Curves through points, such as a velocity curve.
-        Curve, CurveError, CurvePoint, CurveShape,
+        Curve, CurveError, CurveHandle, CurvePoint, CurveShape,
         // Values for the audio thread and state beyond parameters.
         Handover, HandoverReader, State,
         // Parameter group system.
