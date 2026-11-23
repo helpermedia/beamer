@@ -33,8 +33,7 @@ export function measureDevicePixels(element: Element, measured: (box: DevicePixe
   const measure = () => {
     const ratio = devicePixelRatio;
     density?.removeEventListener("change", measure);
-    // Older WebKit (macOS 11 and 12) knows only the prefixed feature.
-    density = matchMedia(`(resolution: ${ratio}dppx), (-webkit-device-pixel-ratio: ${ratio})`);
+    density = matchMedia(`(resolution: ${ratio}dppx)`);
     density.addEventListener("change", measure);
     const rect = element.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;

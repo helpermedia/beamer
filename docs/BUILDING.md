@@ -29,9 +29,10 @@ AUv2 and AUv3 the minor and the patch version can be at most 255.
 
 ### macOS
 
-- Bundles are built for macOS 11.0 and later, on Apple Silicon and Intel.
+- Bundles are built for macOS 14.0 and later, on Apple Silicon and Intel.
   xtask sets that minimum for every binary in a bundle, whatever macOS
-  version the build machine runs.
+  version the build machine runs. For what a web UI can use on that
+  minimum, see [Web Features](WEBVIEW.md#web-features).
 - The Xcode Command Line Tools (`xcode-select --install`). Rust needs them
   to link. xtask uses clang, ar, install_name_tool and codesign for the
   Audio Unit formats and lipo for universal binaries.

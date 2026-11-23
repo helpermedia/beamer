@@ -1111,20 +1111,8 @@ static void beamer_auv3_on_loaded(void* context) {
     AUHostMusicalContextBlock musicalContext = self.musicalContextBlock;
     AUHostTransportStateBlock transportState = self.transportStateBlock;
     AUMIDIOutputEventBlock midiOutput = self.MIDIOutputEventBlock;
-    AUMIDIEventListBlock midiOutputList = nil;
-    MIDIProtocolID hostProtocol = 0;
-    // Both properties came with macOS 12. A check by selector, not
-    // `@available`: that calls `__isPlatformVersionAtLeast`, which Rust's
-    // standard library provides for linked C code but drops under LTO (the
-    // release profile).
-    if ([self respondsToSelector:@selector(MIDIOutputEventListBlock)]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability"
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-        midiOutputList = self.MIDIOutputEventListBlock;
-        hostProtocol = self.hostMIDIProtocol;
-#pragma clang diagnostic pop
-    }
+    AUMIDIEventListBlock midiOutputList = self.MIDIOutputEventListBlock;
+    MIDIProtocolID hostProtocol = self.hostMIDIProtocol;
 
     os_unfair_lock_lock(&_hostBlocksLock);
     if (allocating) {
@@ -1172,12 +1160,12 @@ static void beamer_auv3_on_loaded(void* context) {
     [self _handOverHostBlocksAllocating:NO];
 }
 
-- (void)setMIDIOutputEventListBlock:(AUMIDIEventListBlock)MIDIOutputEventListBlock API_AVAILABLE(macos(12.0)) {
+- (void)setMIDIOutputEventListBlock:(AUMIDIEventListBlock)MIDIOutputEventListBlock {
     [super setMIDIOutputEventListBlock:MIDIOutputEventListBlock];
     [self _handOverHostBlocksAllocating:NO];
 }
 
-- (void)setHostMIDIProtocol:(MIDIProtocolID)hostMIDIProtocol API_AVAILABLE(macos(12.0)) {
+- (void)setHostMIDIProtocol:(MIDIProtocolID)hostMIDIProtocol {
     [super setHostMIDIProtocol:hostMIDIProtocol];
     [self _handOverHostBlocksAllocating:NO];
 }
@@ -1811,7 +1799,7 @@ static void beamer_auv3_on_loaded(void* context) {
 // The MIDI protocol the plugin takes its input in, for a plugin with MIDI
 // input. With one reported, the framework delivers all MIDI input as event
 // lists in it, translating what the host sends.
-- (MIDIProtocolID)AudioUnitMIDIProtocol API_AVAILABLE(macos(12.0)) {
+- (MIDIProtocolID)AudioUnitMIDIProtocol {
     SInt32 protocol = (_rustInstance != NULL) ? beamer_au_get_midi_protocol(_rustInstance) : 0;
     if (protocol == 0) {
         return [super AudioUnitMIDIProtocol];

@@ -15,7 +15,7 @@ This crate provides web-based plugin editors using WKWebView, with bidirectional
 
 ## Platform Requirements
 
-- **macOS 11.0+**
+- **macOS 14.0+**
 - **Apple Silicon and Intel** supported
 
 ## Usage

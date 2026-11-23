@@ -867,6 +867,19 @@ The same five components for Svelte 5: `Dial`, `Slider`, `Switch`, `RadioGroup` 
 
 The objects of `beamer-api` and `fallingLevels` follow Svelte's store contract, so a component reads them with `$`, runes or not: `{$mix}` for a parameter's normalized value, `$levels` for the levels of `fallingLevels`. `$mix` is the value alone: `{mix.text()}` in the markup reads the text once, at the first render, also beside `$mix`, so a readout reads the text from a view. A `State` field is a writable store (`$tab = "mixer"` sets it). A store is a variable at the top of a component, a prop included, so a component in an `{#each}` takes its parameter as a prop; a view also works per item with `{@const}`. Events from the plugin need nothing of `beamer-svelte`: `$effect(() => runtime().on("hits", onHit))` follows them while the component is mounted.
 
+## Web Features
+
+On macOS the page runs in the WebKit of the system, not in the one of the installed Safari. Safari updates bring a newer WebKit for Safari alone: a WKWebView keeps the one its macOS version came with. The oldest macOS a bundle runs on is 14.0, so a web UI can count on what Safari 17.0 has and on nothing newer:
+
+| A web UI can use | Not yet on every supported system |
+|------------------|-----------------------------------|
+| The Popover API, `<dialog>`, `inert` | A nested element selector without `&` (macOS 14.2) |
+| `:has()`, `:focus-visible`, size container queries | CSS anchor positioning (macOS 26) |
+| CSS nesting with `&` before an element selector | The customizable `<select>` with `appearance: base-select` (macOS 27) |
+| `ResizeObserver`, the `resolution` media feature | |
+
+Set the browser target of your build tool no newer than Safari 17.0. On a Mac, Safari can be ahead of the webview of the same machine, so check a new feature in the editor itself, with the developer tools of a debug build (see [Development Server](#development-server)).
+
 ## Asset Embedding
 
 The `#[beamer::export]` attribute macro handles web asset detection and embedding at compile time. It scans the plugin crate's `webview/` directory according to these rules, the same ones `cargo xtask bundle` uses to decide whether the plugin has an editor:

@@ -1357,13 +1357,14 @@ mod tests {
 
     #[test]
     fn test_vst3_rustc_args() {
+        let deployment_target = deployment_target_link_arg();
         assert_eq!(
             vst3_rustc_args("midi-transform", "aarch64-apple-darwin"),
             [
                 "-C",
                 "link-arg=-Wl,-install_name,@loader_path/BeamerMidiTransform",
                 "-C",
-                "link-arg=-mmacosx-version-min=11.0",
+                deployment_target.as_str(),
             ]
         );
 

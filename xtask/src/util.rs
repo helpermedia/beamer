@@ -16,10 +16,15 @@ use serde::Deserialize;
 /// `MACOSX_DEPLOYMENT_TARGET` and what clang compiles through
 /// [`MACOS_MIN_VERSION_FLAG`]. Without them clang targets the macOS version of
 /// the build machine and the bundle does not load on anything older.
-pub const MACOS_DEPLOYMENT_TARGET: &str = "11.0";
+///
+/// Objective-C code that uses an API newer than this version checks for it
+/// by selector, not with `@available`: that calls
+/// `__isPlatformVersionAtLeast`, which Rust's standard library provides for
+/// linked C code but drops under LTO (the release profile).
+pub const MACOS_DEPLOYMENT_TARGET: &str = "14.0";
 
 /// The clang flag that selects [`MACOS_DEPLOYMENT_TARGET`].
-pub const MACOS_MIN_VERSION_FLAG: &str = "-mmacosx-version-min=11.0";
+pub const MACOS_MIN_VERSION_FLAG: &str = "-mmacosx-version-min=14.0";
 
 /// Simplified plugin config from Config.toml for xtask use.
 #[derive(Deserialize)]

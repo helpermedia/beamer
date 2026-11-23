@@ -19,7 +19,7 @@ This crate provides **both AUv2 and AUv3** support through a shared C-ABI bridge
 
 ## Platform Requirements
 
-- **macOS 11.0+**
+- **macOS 14.0+**
 - **Apple Silicon and Intel** supported
 
 ## Usage

@@ -172,10 +172,9 @@ impl MacosWebView {
             set_dev_tools(&webview, mtm);
 
             // The developer extras preference adds Inspect Element to the
-            // context menu. The `inspectable` property, which exists from
-            // macOS 13.3, lets Safari's Develop menu inspect the page.
-            // SAFETY: webview is valid and we are on the main thread. The
-            // selector is only sent when the web view responds to it.
+            // context menu. The `inspectable` property lets Safari's
+            // Develop menu inspect the page.
+            // SAFETY: webview is valid and we are on the main thread.
             // WKPreferences supports KVC for developerExtrasEnabled.
             unsafe {
                 // The web view shares the preferences object of the
@@ -186,13 +185,7 @@ impl MacosWebView {
                 let value = NSNumber::new_bool(true);
                 let _: () = objc2::msg_send![&*preferences, setValue: &*value, forKey: &*key];
 
-                let has_inspectable: bool = objc2::msg_send![
-                    &webview,
-                    respondsToSelector: objc2::sel!(setInspectable:)
-                ];
-                if has_inspectable {
-                    webview.setInspectable(true);
-                }
+                webview.setInspectable(true);
             }
         }
 
