@@ -31,7 +31,7 @@
 | | bypass attribute | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Special bypass parameter marker |
 | | Factory Presets | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Presets in code: sparse (Delay), full with `reset_parameters()` (Synthesizer) |
 | | State field (`#[state]`) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | Saved state beyond parameters: read on the audio thread (pan law, the velocity curve), a setting of the editor (the tabs of the drum synth and midi-transform) |
-| | `Curve` (points the user places) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | The velocity curve in a `State<Curve>`, smooth or linear, edited in the editor and read on the audio thread (midi-transform) |
+| | `Curve` (points the user places) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | The velocity curve in a `State<Curve>`, in all seven shapes (linear, monotone, Catmull-Rom, natural, B-spline, Bezier with handles, bend per segment), edited in the editor and read on the audio thread (midi-transform) |
 | | Hand-written `Default` (`no_default`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Covered by docs (REFERENCE.md) and tests; no example needs it |
 | **Processing** | f32 processing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | All support f32 |
 | | f64 processing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | All support f64 |
@@ -123,7 +123,7 @@
 
 **Features to test:**
 - ✅ Note Expression Controller - Per-note volume, pan, brightness
-- ✅ Physical UI Mapping - X-axis → pan, Y-axis → brightness, Pressure → volume
+- ✅ Physical UI Mapping - X-axis to pan, Y-axis to brightness, Pressure to volume
 - ✅ MPE Support - `enable_mpe_input_processing`, `set_mpe_input_device_settings`
 - ✅ Per-note expression events
 - ✅ Multi-dimensional per-note control
@@ -180,7 +180,7 @@
 - Convert 14-bit CC to parameters
 - MIDI learn mode for CC mapping
 - Pass-through with optional transformations
-- Poly aftertouch → CC conversion
+- Poly aftertouch to CC conversion
 
 **Files to create:**
 - `examples/midi-processor/src/lib.rs`

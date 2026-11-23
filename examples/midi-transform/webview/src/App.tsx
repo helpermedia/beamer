@@ -13,8 +13,8 @@ import RadioGroup from "./components/RadioGroup";
 import ShapeChoice from "./components/ShapeChoice";
 import Switch from "./components/Switch";
 import VelocityCurve, { velocity } from "./components/VelocityCurve";
-import { IDENTITY } from "./curve";
-import type { Tab } from "./model-types";
+import { hasIdentityPoints, IDENTITY, withIdentityPoints } from "./curve";
+import type { CurveShape, Tab } from "./model-types";
 import { ccName, remapsCc, usesCcScale, usesNoteRemap, usesTranspose } from "./transform";
 import type { CcSettings, NoteSettings } from "./transform";
 import { subscribeTransformed, transformed } from "./transformed";
@@ -24,6 +24,20 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "notes_and_ccs", label: "Notes & CCs" },
   { id: "velocity", label: "Velocity" },
 ];
+
+// What the help text says of each shape: its handles, or how it runs
+// between its points.
+const SHAPE_HELP: Record<CurveShape, string> = {
+  linear: "Linear runs straight from point to point.",
+  monotone: "Monotone runs smooth without overshooting its points.",
+  // A hyphen that does not break the name over two lines.
+  catmull_rom: "Catmull\u2011Rom can overshoot a point to turn back.",
+  natural: "Natural can overshoot a point to turn back.",
+  b_spline: "The points pull a B-spline toward them; it runs through the first and the last only.",
+  bezier:
+    "Drag the handles of the active point to shape the curve beside it; Option/Alt-drag moves one alone. Double-click a handle to make it automatic again.",
+  bend: "Drag the handle in the middle of a segment up or down to bow it; double-click it to straighten.",
+};
 
 // A velocity or a CC value from 0 to 1 as MIDI writes it, 0 to 127.
 function midiValue(value: number): string {
@@ -126,7 +140,6 @@ function App() {
   // The editor has no bypass switch: the host's own sets the bypass
   // parameter. The displays dim while it is on.
   const lit = bypass.value < 0.5;
-  const isIdentity = JSON.stringify(curve) === JSON.stringify(IDENTITY);
 
   return (
     <>
@@ -220,7 +233,7 @@ function App() {
             used={curveEnabled.value >= 0.5}
           />
           <div className="flex flex-1 flex-col gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
               <Switch parameterId="velocity/enabled" label="Velocity curve" titled={false} />
               <div className="flex-1">
                 <ShapeChoice shape={curve.shape} onChange={(shape) => setCurve({ ...curve, shape })} />
@@ -237,14 +250,14 @@ function App() {
               </div>
             </dl>
             <p className="px-2 text-[0.6875rem] leading-relaxed text-neutral-500">
-              Click to add a point and drag it where it goes. Double-click a point to remove it. A focused point moves with
-              the arrow keys and Delete removes it. The curve shapes how hard each note starts while it is on.
+              Double-click to add a point or to remove one. A focused point moves with the arrow keys; Option/Alt+N or +
+              adds one beside it. {SHAPE_HELP[curve.shape]}
             </p>
             <button
               type="button"
-              disabled={isIdentity}
+              disabled={hasIdentityPoints(curve)}
               className="self-start rounded-lg bg-well px-2.5 py-1.5 text-xs font-medium text-paper ring-1 ring-neutral-800 ring-inset outline-none hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-brand-blue disabled:text-neutral-600 disabled:hover:bg-well"
-              onClick={() => setCurve(IDENTITY)}
+              onClick={() => setCurve(withIdentityPoints(curve))}
             >
               Reset Curve
             </button>

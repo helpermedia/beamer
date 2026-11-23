@@ -18,9 +18,9 @@
 //! - `BoolParameter` for enable toggles
 //! - `FloatParameter` for CC value scaling
 //! - A `State<Curve>` for the velocity curve: points the user places in
-//!   the editor, saved with the plugin state and read by the audio thread
-//!   without a lock. A group holds it next to the parameter that turns it
-//!   on.
+//!   the editor, in any of the shapes of `Curve`, saved with the plugin
+//!   state and read by the audio thread without a lock. A group holds it
+//!   next to the parameter that turns it on.
 //! - `process_midi()` for MIDI-only processing
 //! - MIDI event modification with the `with()` method
 //! - Held-note tracking, so a note-off ends the note its note-on started
@@ -53,9 +53,9 @@
 //! and the CC curve from the parameters, with the same rules as
 //! [`MidiTransformProcessor`]. The velocity curve has a tab of its own. It
 //! is a `State`: the editor shows it and sets it as a whole when the user
-//! moves, adds or removes a point. The audio thread sends what only it
-//! knows: the notes and CCs that pass through, which light up in the
-//! displays.
+//! moves, adds or removes a point, drags a handle or picks another shape.
+//! The audio thread sends what only it knows: the notes and CCs that pass
+//! through, which light up in the displays.
 
 use beamer::prelude::*;
 use beamer::serde::{Deserialize, Serialize};
