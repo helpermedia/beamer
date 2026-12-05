@@ -62,6 +62,7 @@ element.
 | `Slider` | A `<div>` with `attachSlider`: the track | `value`, `position` (the thumb's center, `thumbPosition`), `text` |
 | `Switch` | A `<button>` with `attachSwitch` | `checked` |
 | `RadioGroup` | A `<div>` with `attachRadioGroup` | `choices` (the names), `checked` (the index) |
+| `Select` | A `<div>` with `attachSelect`: around the button and the list | `choices` (the names), `selected` (the index), `open` |
 | `TextField` | An `<input>` with `attachTextField` | |
 
 Children are either markup or a function of what the control shows:
@@ -82,6 +83,54 @@ choice in order, the first for the lowest value; a checked one has
 `aria-checked="true"`. A `drag` or `text` function may be a new one on
 every render: the newest is called. The text field owns its text, so it
 takes no `value`.
+
+A `Select` is a button that opens a list to choose one option from, a
+dropdown. Its first child is the button, its second the list and the
+list's children are the options in order. An option holds any markup:
+
+```tsx
+<Select parameter={mode}>
+  {({ choices, selected }) => (
+    <>
+      <button type="button" className="...">{choices[selected]}</button>
+      <div className="...">
+        {choices.map((name, index) => (
+          <div key={name} className="...">
+            <ModeIcon mode={index} />
+            {name}
+          </div>
+        ))}
+      </div>
+    </>
+  )}
+</Select>
+```
+
+The list is a popover in the browser's top layer, which the control places
+under or above the button. Its look is yours: see "Select" in the README of
+[`beamer-controls`](../controls) for what to set on it and for the keys.
+A select works without a parameter too, for a choice the page holds
+itself. It then takes `selected` (the index of the selected option, -1
+or undefined for none) and `onChange`, which is called with the index the
+user chose:
+
+```tsx
+// Undefined before `ready`.
+const [curve, setCurve] = useStateField("curve");
+const shape = curve?.shape ?? "linear";
+
+<Select selected={SHAPES.indexOf(shape)} onChange={(index) => curve && setCurve({ ...curve, shape: SHAPES[index] })}>
+  <button type="button" aria-label="Shape">{shape}</button>
+  <div>
+    {SHAPES.map((shape) => (
+      <div key={shape}>{shape}</div>
+    ))}
+  </div>
+</Select>
+```
+
+Without a parameter the button has no name to take, so give it an
+`aria-label`.
 
 ## Hooks
 
@@ -121,6 +170,7 @@ the element only if the component happens to render again.
 | `useSlider(element, parameter, options)` | Nothing; makes the element a slider (`attachSlider`) while it is there |
 | `useSwitch(button, parameter)` | Nothing; makes the button a switch (`attachSwitch`) while it is there |
 | `useRadioGroup(container, parameter)` | Nothing; makes the container's children a radio group (`attachRadioGroup`) while it is there |
+| `useSelect(container, target, options)` | Nothing; makes the container a select (`attachSelect`) while it is there, for a parameter or a `SelectedIndex` |
 | `useTextField(input, parameter, options)` | Nothing; makes the input the text field (`attachTextField`) while it is there |
 | `useReadable(readable)` | The newest value of a `Readable`, such as the levels of `fallingLevels` |
 

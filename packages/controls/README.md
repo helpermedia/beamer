@@ -2,11 +2,11 @@
 
 Unstyled controls for the web UI of a
 [Beamer](https://github.com/helpermedia/beamer) plugin. Each one makes an
-element of your own markup a dial, a slider, a switch, a radio group or a
-text field for a parameter: the role, the ARIA attributes and the input,
-each change one undo step in the host. They draw nothing: the look stays in
-your web UI. Builds on [`beamer-api`](../api). A web UI with controls of its
-own needs only that one.
+element of your own markup a dial, a slider, a switch, a radio group, a
+select or a text field for a parameter: the role, the ARIA attributes and
+the input, each change one undo step in the host. They draw nothing: the
+look stays in your web UI. Builds on [`beamer-api`](../api). A web UI with
+controls of its own needs only that one.
 
 ## Example
 
@@ -40,6 +40,7 @@ a React effect, under the components of [`beamer-svelte`](../svelte) and
 | `dialAngle(value, arcStart, arcSweep)` | Nothing; where a dial points: degrees clockwise on screen from the right of its center | |
 | `attachSwitch(button, parameter)` | A switch for an on and off parameter | `role="switch"`, `aria-checked` |
 | `attachRadioGroup(container, parameter)` | A radio group of its children, one per choice in order | `role="radiogroup"`, on each child `role="radio"`, `aria-checked` and a tabindex |
+| `attachSelect(container, target, options)` | A select: its first child a button that opens its second, a list of options | On the button `role="combobox"`, `aria-expanded`, `aria-controls` and `aria-activedescendant`, on the list `role="listbox"` and `popover="manual"`, on each option `role="option"` and `aria-selected` |
 | `attachTextField(input, parameter, options)` | The field that shows the value and takes a typed one | `readonly` while closed, `data-typing` while open |
 | `openTextField(input)` | Opens an attached field, for a double click on its dial | |
 
@@ -49,7 +50,8 @@ what it set. While a control has focus from the keyboard (Tab, or keys
 after a click) it has the `data-keyboard-focus` attribute, for a focus
 style. Use it instead of `:focus-visible`, which WebKit also shows after a
 click, since a dial or a slider focuses itself from script on a press.
-Style a checked switch or radio with `[aria-checked="true"]`.
+Style a checked switch or radio with `[aria-checked="true"]` and a
+selected option with `[aria-selected="true"]`.
 
 ### Dial and slider
 
@@ -121,6 +123,90 @@ too. A click sets a choice, a click on the checked one sets nothing. The
 arrow keys check the next or previous choice and move the focus there,
 from the last back to the first. Only the checked child is in the tab
 order.
+
+### Select
+
+A button that opens a list to choose one option from, what many call a
+dropdown.
+
+```html
+<div id="mode">
+  <button type="button"></button>
+  <div popover="manual">
+    <div><svg>...</svg>Peak</div>
+    <div><svg>...</svg>RMS</div>
+  </div>
+</div>
+```
+
+```ts
+const mode = parameter("mode");
+const container = document.querySelector<HTMLElement>("#mode")!;
+const detach = attachSelect(container, mode);
+
+// What the button shows is yours.
+mode.subscribe(() => (container.querySelector("button")!.textContent = mode.displayText()));
+```
+
+The container's first element child is the button, its second the list and
+the list's element children are the options in order, the first for the
+lowest value. An option holds any markup, such as an icon before its name.
+Options rendered later count too. The button needs a name: for a parameter
+it gets the parameter's name as `aria-label` unless it has a label of its
+own. The list takes the button's label. The button gets `tabindex="0"`
+unless it has a tabindex: WebKit leaves a button without one out of the
+tab order.
+
+- **The list is a popover.** Closed it is not shown. Open it lies in the
+  browser's top layer: above the rest of the page and outside every box
+  that clips, such as a panel with `overflow: hidden`. The control places
+  it under the button, their left edges in line, or above it when it does
+  not fit below and there is more room above. It is at least as wide as
+  the button and no higher than the room there is. It follows the button
+  when the window resizes or the page scrolls. Its `margin-top` and
+  `margin-bottom` are the gap to the button.
+- **Its look is yours, with a browser's look to replace.** A popover comes
+  with a border, padding, black text on white and `overflow: auto`. Set
+  `border`, `padding`, `background` and `color` on the list: the color of
+  the page is not inherited. Keep `overflow: auto`, so that a list higher
+  than its room scrolls. Write `popover="manual"` on the list in plain
+  markup, so that it is hidden before the control attaches.
+- **Attributes for the style:** `data-open` on the container while the list
+  is open, `data-side="bottom"` or `"top"` on the open list, `data-active`
+  on the option the keys or the pointer are at and `aria-selected="true"`
+  on the selected one.
+- **Keys:** the arrows, Enter or Space open the list at the selected option,
+  Home and End at the first and the last. In the open list the arrows move
+  to the next or previous option and stop at the ends. Home, End, Page Up
+  and Page Down move further. Typed characters go to the next option whose
+  text starts with them. Enter, Space or Tab choose the active option, Tab
+  moves on to the next control as well. Escape closes the list. The focus
+  stays on the button throughout.
+- **Pointer:** a click on the button opens or closes the list. A click on
+  an option chooses it. A press outside closes the list.
+- **Choosing sets the value once**, for a parameter as one undo step.
+  Moving through the list sets nothing and neither does choosing the
+  selected option.
+
+A select works without a parameter too, for a choice the page holds itself,
+such as an entry of a `State` field. Give it a `SelectedIndex` in place of
+the parameter: `get` and `subscribe` for the index of the selected option
+(-1 or undefined for none) and `set`, which is called with the index the
+user chose. A `State` field that holds an index fits as it is. One that
+holds something else is mapped:
+
+```ts
+const shapes = ["linear", "smooth"];
+const shape = stateField("shape");
+
+attachSelect(container, {
+  get: () => shapes.indexOf(shape.get() ?? "linear"),
+  subscribe: (callback) => shape.subscribe((value) => callback(shapes.indexOf(value ?? "linear"))),
+  set: (index) => shape.set(shapes[index]),
+});
+```
+
+`onOpenChange` in the options is called when the list opens and closes.
 
 ### Text field
 

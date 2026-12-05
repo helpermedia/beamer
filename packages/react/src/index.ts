@@ -9,6 +9,7 @@ export {
   useRadioGroup,
   useReadable,
   useReady,
+  useSelect,
   useSenderValue,
   useSlider,
   useStateField,
@@ -16,12 +17,14 @@ export {
   useTextField,
 } from "./hooks.js";
 export type { ParameterView } from "./hooks.js";
-export { Dial, RadioGroup, Slider, Switch, TextField } from "./components.js";
+export { Dial, RadioGroup, Select, Slider, Switch, TextField } from "./components.js";
 export type {
   DialProps,
   DialState,
   RadioGroupProps,
   RadioGroupState,
+  SelectProps,
+  SelectState,
   SliderProps,
   SliderState,
   SwitchProps,

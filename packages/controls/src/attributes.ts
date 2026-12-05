@@ -34,6 +34,21 @@ export class Attributes {
     if (element.getAttribute(name) !== value) element.setAttribute(name, value);
   }
 
+  /** Whether `name` on `element` holds the value this control set. */
+  owns(element: Element, name: string): boolean {
+    const value = this.#set.get(element)?.get(name);
+    return value !== undefined && element.getAttribute(name) === value;
+  }
+
+  /** Remove `name` from `element` if this control set it and it still holds its value. */
+  drop(element: Element, name: string): void {
+    const values = this.#set.get(element);
+    const value = values?.get(name);
+    if (value === undefined) return;
+    values?.delete(name);
+    if (element.getAttribute(name) === value) element.removeAttribute(name);
+  }
+
   /** Remove what this control set on `element` and still holds its value. */
   forget(element: Element): void {
     for (const [name, value] of this.#set.get(element) ?? []) {

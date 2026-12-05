@@ -37,6 +37,7 @@ markup you put inside.
 | `Slider` | A `<div>` with `attachSlider`: the track | `value`, `position` (the thumb's center, `thumbPosition`), `text` |
 | `Switch` | A `<button>` with `attachSwitch` | `checked` |
 | `RadioGroup` | A `<div>` with `attachRadioGroup` | `choices` (the names), `checked` (the index) |
+| `Select` | A `<div>` with `attachSelect`: around the button and the list | `choices` (the names), `selected` (the index), `open` |
 | `TextField` | An `<input>` with `attachTextField` | |
 
 Each takes the parameter as `parameter` and the control's options as
@@ -54,6 +55,57 @@ choice in order, the first for the lowest value; a checked one has
 
 The text field owns its text and whether it is read-only, so it takes
 neither.
+
+A `Select` is a button that opens a list to choose one option from, a
+dropdown. Its first child is the button, its second the list and the
+list's children are the options in order. An option holds any markup:
+
+```svelte
+<Select parameter={mode}>
+  {#snippet children({ choices, selected })}
+    <button type="button" class="...">{choices[selected]}</button>
+    <div class="...">
+      {#each choices as name, index (name)}
+        <div class="..."><ModeIcon mode={index} />{name}</div>
+      {/each}
+    </div>
+  {/snippet}
+</Select>
+```
+
+The list is a popover in the browser's top layer, which the control places
+under or above the button. Its look is yours: see "Select" in the README of
+[`beamer-controls`](../controls) for what to set on it and for the keys.
+A select works without a parameter too, for a choice the page holds
+itself: bind `selected`, the index of the selected option (undefined
+selects none). Bind it, as the select sets it when the user chooses: given
+without `bind:` the parent would not hear the choice. A function binding
+fits a choice that is no index itself, such as an entry of a `State`
+field, which is undefined before `ready`:
+
+```svelte
+<script lang="ts">
+  // Undefined before `ready`.
+  const curve = stateField("curve");
+  const shape = $derived($curve?.shape ?? "linear");
+
+  function setShape(index: number | undefined) {
+    if (index !== undefined && $curve) $curve = { ...$curve, shape: SHAPES[index] };
+  }
+</script>
+
+<Select bind:selected={() => SHAPES.indexOf(shape), setShape}>
+  <button type="button" aria-label="Shape">{shape}</button>
+  <div>
+    {#each SHAPES as name (name)}
+      <div>{name}</div>
+    {/each}
+  </div>
+</Select>
+```
+
+Without a parameter the button has no name to take, so give it an
+`aria-label`.
 
 ## Parameter view
 

@@ -1,9 +1,9 @@
-import { useImperativeHandle, useRef, useSyncExternalStore } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from "react";
 import type { Parameter } from "@helpermedia/beamer-api";
 import { dialAngle, thumbPosition } from "@helpermedia/beamer-controls";
-import type { DialOptions, SliderOptions, TextFieldOptions } from "@helpermedia/beamer-controls";
-import { useDialControl, useRadioGroupControl, useSliderControl, useSwitchControl, useTextFieldControl } from "./hooks.js";
+import type { DialOptions, SelectedIndex, SelectOptions, SliderOptions, TextFieldOptions } from "@helpermedia/beamer-controls";
+import { useDialControl, useRadioGroupControl, useSelectControl, useSliderControl, useSwitchControl, useTextFieldControl } from "./hooks.js";
 import type { EveryKeyOf, NoKeyLeft } from "./option-keys.js";
 
 // Unstyled components: each renders one element of its own, with the role,
@@ -242,6 +242,128 @@ export function RadioGroup({ parameter, children, ref, ...rest }: RadioGroupProp
       })}
     </div>
   );
+}
+
+/** What a select hands to its children. */
+export interface SelectState {
+  /** The display text of each choice of the parameter, from the lowest value up. Empty without a parameter. */
+  choices: string[];
+  /**
+   * The index of the selected option: for a parameter -1 before `ready` or
+   * for a continuous one, without a parameter the `selected` it was given,
+   * -1 for undefined.
+   */
+  selected: number;
+  /** Whether the list is open. */
+  open: boolean;
+}
+
+type SelectElementProps = Omit<ComponentPropsWithoutRef<"div">, "children" | "onChange"> & {
+  /** The button and the list of options, or a function of what the select shows. */
+  children?: Children<SelectState>;
+  ref?: Ref<HTMLDivElement>;
+};
+
+export type SelectProps = SelectElementProps &
+  (
+    | {
+        /** The discrete parameter the select sets. */
+        parameter: Parameter;
+        selected?: undefined;
+        onChange?: undefined;
+      }
+    | {
+        parameter?: undefined;
+        /**
+         * The index of the selected option, -1 or undefined for none, for a
+         * select without a parameter: a `State` field of an index fits
+         * before `ready` too.
+         */
+        selected: number | undefined;
+        /** Called with the index of the option the user chose. */
+        onChange: (index: number) => void;
+      }
+  );
+
+// A select without a parameter has no choices to name.
+const NO_CHOICES: string[] = [];
+
+// The `selected` and `onChange` of a select without a parameter as the
+// object `attachSelect` takes. It stays the same one for as long as the
+// component is mounted, so the control stays attached and an open list
+// stays open when the props change.
+function useSelectedIndex(selected: number | undefined, onChange: (index: number) => void): SelectedIndex {
+  const [held] = useState(() => {
+    let index = selected;
+    let changed = onChange;
+    const listeners = new Set<(index: number | undefined) => void>();
+    const store: SelectedIndex = {
+      get: () => index,
+      set: (chosen) => changed(chosen),
+      subscribe: (callback) => {
+        listeners.add(callback);
+        callback(index);
+        return () => listeners.delete(callback);
+      },
+    };
+    const update = (nextIndex: number | undefined, nextChanged: (index: number) => void) => {
+      changed = nextChanged;
+      if (nextIndex === index) return;
+      index = nextIndex;
+      for (const listener of listeners) listener(index);
+    };
+    return { store, update };
+  });
+  useLayoutEffect(() => held.update(selected, onChange));
+  return held.store;
+}
+
+// The `<div>` of a select for `target`, with what its children get.
+function SelectElement({
+  target,
+  choices,
+  selected,
+  children,
+  ref,
+  ...rest
+}: SelectElementProps & { target: Parameter | SelectedIndex; choices: string[]; selected: number }) {
+  const element = useElement(ref);
+  const [open, setOpen] = useState(false);
+  useSelectControl(element, target, { onOpenChange: setOpen } satisfies EveryKeyOf<SelectOptions>);
+  return (
+    <div {...rest} ref={element}>
+      {render(children, { choices, selected, open })}
+    </div>
+  );
+}
+
+function ParameterSelect({ parameter, ...rest }: SelectElementProps & { parameter: Parameter }) {
+  const { info } = useShown(parameter);
+  const discrete = (info?.steps ?? 0) > 0;
+  return <SelectElement {...rest} target={parameter} choices={parameter.choices()} selected={discrete ? parameter.choice() : -1} />;
+}
+
+function IndexSelect({ selected, onChange, ...rest }: SelectElementProps & { selected: number | undefined; onChange: (index: number) => void }) {
+  const target = useSelectedIndex(selected, onChange);
+  return <SelectElement {...rest} target={target} choices={NO_CHOICES} selected={selected ?? -1} />;
+}
+
+/**
+ * A select, a button that opens a list to choose one option from: a `<div>`
+ * with `attachSelect`. Its first child is the button, its second the list
+ * and the list's children are the options in order. For the discrete
+ * `parameter`, or for a choice of the page's own with `selected` (the
+ * index) and `onChange`. The control shows the list in the top layer and
+ * places it at the button; the look of all three is the caller's, as is
+ * what the button shows. Other props go to the `<div>`.
+ */
+export function Select(props: SelectProps) {
+  if (props.parameter) {
+    const { parameter, selected: _selected, onChange: _onChange, ...rest } = props;
+    return <ParameterSelect {...rest} parameter={parameter} />;
+  }
+  const { parameter: _parameter, selected, onChange, ...rest } = props;
+  return <IndexSelect {...rest} selected={selected} onChange={onChange} />;
 }
 
 export type TextFieldProps = TextFieldOptions &

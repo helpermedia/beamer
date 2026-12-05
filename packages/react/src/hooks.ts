@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { parameter, ready, runtime, senderValue, stateField } from "@helpermedia/beamer-api";
 import type {
@@ -13,8 +13,8 @@ import type {
   StateValue,
   ValueSenderName,
 } from "@helpermedia/beamer-api";
-import { attachDial, attachRadioGroup, attachSlider, attachSwitch, attachTextField } from "@helpermedia/beamer-controls";
-import type { DialDrag, DialOptions, SliderOptions, TextFieldOptions } from "@helpermedia/beamer-controls";
+import { attachDial, attachRadioGroup, attachSelect, attachSlider, attachSwitch, attachTextField } from "@helpermedia/beamer-controls";
+import type { DialDrag, DialOptions, SelectOptions, SelectedIndex, SliderOptions, TextFieldOptions } from "@helpermedia/beamer-controls";
 import type { FunctionKeys, NoKeyLeft } from "./option-keys.js";
 
 /** A parameter as a component shows it, for one render. */
@@ -110,9 +110,9 @@ export function useReadable<T>(readable: Readable<T>): T {
 // The element is a dependency of the effect, so the control follows it: it
 // attaches when the element appears, detaches when it goes and moves when
 // another one takes its place, also while the component stays mounted. A
-// dial and a text field need the effect: a function that may be a new one
-// on every render is an Effect Event, which only the effect of its own
-// hook may call. The others have the same shape.
+// dial, a select and a text field need the effect: a function that may be
+// a new one on every render is an Effect Event, which only the effect of
+// its own hook may call. The others have the same shape.
 //
 // Each hook is a thin layer over an inner one (`useDialControl` under
 // `useDial`), which also takes the ref that holds the element. That is for
@@ -246,6 +246,44 @@ export function useRadioGroupControl(source: ElementSource<HTMLElement>, target:
  */
 export function useRadioGroup(container: HTMLElement | null, target: Parameter): void {
   useRadioGroupControl(container, target);
+}
+
+/** `useSelect` for a container or, in the Select component, the ref that holds it. */
+export function useSelectControl(
+  source: ElementSource<HTMLElement>,
+  target: Parameter | SelectedIndex,
+  options: SelectOptions,
+): void {
+  const { onOpenChange, ...others } = options;
+  // Every option is taken above: a new one needs a place in the effect.
+  type _OptionsTaken = NoKeyLeft<keyof typeof others>;
+  // The function of the newest options.
+  const openChanged = useEffectEvent((open: boolean) => onOpenChange?.(open));
+  // A layout effect, unlike the other controls: the list is hidden once
+  // the control made it a popover, which has to happen before the first
+  // paint.
+  useLayoutEffect(() => {
+    const container = elementOf(source);
+    if (!container) return;
+    return attachSelect(container, target, { onOpenChange: (open) => openChanged(open) });
+  }, [source, target]);
+}
+
+/**
+ * Make `container` a select for `target` while it is there, its first
+ * child the button and its second the list of options: `attachSelect` of
+ * beamer-controls. `target` is a discrete parameter or a `SelectedIndex`
+ * of the page's own; hold such an object in state or a memo, since another
+ * one attaches the control again, which closes an open list. Hold the
+ * container in state (`ref={setContainer}`), null while there is none. An
+ * `onOpenChange` function may be a new one on every render.
+ */
+export function useSelect(
+  container: HTMLElement | null,
+  target: Parameter | SelectedIndex,
+  options: SelectOptions = {},
+): void {
+  useSelectControl(container, target, options);
 }
 
 /** `useTextField` for an input or, in the TextField component, the ref that holds it. */

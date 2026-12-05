@@ -725,7 +725,7 @@ A web UI can use `__BEAMER__` directly, as the `delay` example does in plain Jav
 | Package | Holds | Depends on |
 |---------|-------|------------|
 | `@helpermedia/beamer-api` | Types for `__BEAMER__`, `parameter()`, `stateField()`, `senderValue()`, `ready()`, `noteName()`, `noteOn()`, `noteOff()`, `playNote()`, `allNotesOff()` | Nothing |
-| `@helpermedia/beamer-controls` | Unstyled controls on your own elements: `attachDial()`, `attachSlider()`, `attachSwitch()`, `attachRadioGroup()` and `attachTextField()`, plus `fallingLevels()` | `beamer-api` |
+| `@helpermedia/beamer-controls` | Unstyled controls on your own elements: `attachDial()`, `attachSlider()`, `attachSwitch()`, `attachRadioGroup()`, `attachSelect()` and `attachTextField()`, plus `fallingLevels()` | `beamer-api` |
 | `@helpermedia/beamer-react` | Unstyled React components and hooks on top of both | `beamer-api`, `beamer-controls`, React 19.2 or later |
 | `@helpermedia/beamer-svelte` | Unstyled Svelte components and a parameter view on top of both | `beamer-api`, `beamer-controls`, Svelte 5.29 or later |
 
@@ -779,6 +779,7 @@ Each control is a function that takes an element of your own markup and a parame
   - Reset by a double click, a click with Command held (Control outside macOS) or a click with Option held (Alt outside macOS), all three by default. `reset` picks which; a page that types a value on a double click leaves that one out. On macOS a click with Control held is a right click and never resets.
 - `attachSwitch(button, parameter)` for an on and off parameter: `role="switch"` and `aria-checked`, each click one undo step.
 - `attachRadioGroup(container, parameter)` for an enum: a radio group of the container's children, one radio per choice in order, `aria-checked` on the one the parameter is at, arrow keys that check the next or previous choice, one tab stop.
+- `attachSelect(container, target, options)` for an enum as a dropdown: the container's first child is the button and its second the list, whose children are the options in order, each with any markup such as an icon. The button gets `role="combobox"`, the list `role="listbox"` and the options `role="option"`, with `aria-selected` on the one the parameter is at. The list is a popover in the browser's top layer, so no panel clips it: the control places it under the button, or above it when it does not fit below and there is more room above. It follows the button when the page scrolls. Its look is yours. The arrow keys, Enter or Space open it, typed characters find an option, Enter, Space, Tab or a click choose as one undo step and Escape or a press outside close it. The focus stays on the button. `target` is the parameter or, for a choice that is no parameter (an entry of a `State` field), a `SelectedIndex`: `get` and `subscribe` for the index of the selected option and `set` for the one the user chose.
 - `attachTextField(input, parameter, options)` for a value to type: read-only while closed, a click (or a double click) opens it with the `data-typing` attribute, Enter or a click elsewhere sets the text through the parameter's own parser, Escape keeps the value, an unchanged text sets nothing. `openTextField(input)` opens it from elsewhere.
 - Every control has the `data-keyboard-focus` attribute while it has focus from the keyboard (Tab, or keys after a click), for a focus style that a click does not show.
 - `fallingLevels(sender, { read })` follows a value sender of meter levels. When no value comes for 300 ms (the host stopped calling the plugin), the levels fall on their own at 20 dB a second, each towards its rest. The plugin sends the levels with every block while they show something.
@@ -793,6 +794,7 @@ Unstyled components, one per control. Each renders one element with the control 
 | `Slider` | A `<div>` with `attachSlider`, the track | `value`, `position` (the thumb's center, `thumbPosition`), `text` |
 | `Switch` | A `<button>` with `attachSwitch` | `checked` |
 | `RadioGroup` | A `<div>` with `attachRadioGroup`; its children are its radios, one per choice in order | `choices` (the names), `checked` (the index) |
+| `Select` | A `<div>` with `attachSelect`; its children are the button and the list of options. Takes `parameter`, or `selected` and `onChange` for a choice that is no parameter | `choices` (the names), `selected` (the index), `open` |
 | `TextField` | An `<input>` with `attachTextField` | |
 
 The compressor's dial draws a ring with a blue arc up to the value and a pointer inside the `<div>` of `Dial` (`Ring` and `Pointer` stand for its SVG), with the text field under it:
@@ -826,7 +828,7 @@ The hooks:
 | `usePluginEvent(name, handler)` | Calls `handler` with each event or stream array while mounted |
 | `useReady()` | Whether parameters and state have arrived |
 | `useReadable(readable)` | The newest value of a `Readable`, such as the levels of `fallingLevels()` |
-| `useDial(element, parameter, options)`, `useSlider(element, parameter, options)`, `useSwitch(button, parameter)`, `useRadioGroup(container, parameter)`, `useTextField(input, parameter, options)` | Attach a control of `beamer-controls` to an element of your own while it is there: the layer under the components. Each takes the element itself, held in state (`const [dial, setDial] = useState<SVGSVGElement \| null>(null)`, `ref={setDial}`), null while there is none |
+| `useDial(element, parameter, options)`, `useSlider(element, parameter, options)`, `useSwitch(button, parameter)`, `useRadioGroup(container, parameter)`, `useSelect(container, target, options)`, `useTextField(input, parameter, options)` | Attach a control of `beamer-controls` to an element of your own while it is there: the layer under the components. Each takes the element itself, held in state (`const [dial, setDial] = useState<SVGSVGElement \| null>(null)`, `ref={setDial}`), null while there is none |
 
 The demo's pan law and output meter:
 
@@ -839,7 +841,7 @@ const peaks = useReadable(levels);
 
 ### `beamer-svelte`
 
-The same five components for Svelte 5: `Dial`, `Slider`, `Switch`, `RadioGroup` and `TextField`, each rendering the same element, with the same props. What a component shows reaches its `children` snippet. Other props go to the element and `bind:ref` gives it. A fader:
+The same six components for Svelte 5: `Dial`, `Slider`, `Switch`, `RadioGroup`, `Select` and `TextField`, each rendering the same element, with the same props (a `Select` without a parameter binds its index: `bind:selected`). What a component shows reaches its `children` snippet. Other props go to the element and `bind:ref` gives it. A fader:
 
 ```svelte
 <Slider {parameter} thumbLength={0.1} class="group relative h-full w-6 outline-none">

@@ -40,3 +40,17 @@ export interface RadioGroupState {
   /** The index of the checked choice, -1 before `ready` or for a continuous parameter. */
   checked: number;
 }
+
+/** What a select hands to its children. */
+export interface SelectState {
+  /** The display text of each choice of the parameter, from the lowest value up. Empty without a parameter. */
+  choices: string[];
+  /**
+   * The index of the selected option: for a parameter -1 before `ready` or
+   * for a continuous one, without a parameter the bound `selected`, -1 for
+   * undefined.
+   */
+  selected: number;
+  /** Whether the list is open. */
+  open: boolean;
+}

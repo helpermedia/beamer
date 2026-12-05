@@ -8,9 +8,10 @@
 
 export { default as Dial } from "./Dial.svelte";
 export { default as RadioGroup } from "./RadioGroup.svelte";
+export { default as Select } from "./Select.svelte";
 export { default as Slider } from "./Slider.svelte";
 export { default as Switch } from "./Switch.svelte";
 export { default as TextField } from "./TextField.svelte";
-export type { DialState, RadioGroupState, SliderState, SwitchState } from "./types.js";
+export type { DialState, RadioGroupState, SelectState, SliderState, SwitchState } from "./types.js";
 export { parameterView } from "./parameter-view.js";
 export type { ParameterView } from "./parameter-view.js";
