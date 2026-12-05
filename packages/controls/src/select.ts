@@ -352,9 +352,14 @@ export function attachSelect(container: HTMLElement, target: Parameter | Selecte
     const names = optionsOf()
       .slice(0, count())
       .map((option) => (option.textContent ?? "").trim().toLowerCase());
-    const order = names.map((_, index) => (active + 1 + index) % names.length);
+    // A text that goes on from what was typed may still fit the active
+    // option, so the search starts there; a first or repeated character
+    // goes on to the next option.
+    const repeated = [...typed].every((one) => one === typed[0]);
+    const start = repeated ? active + 1 : active;
+    const order = names.map((_, index) => (start + index) % names.length);
     let match = order.find((index) => names[index].startsWith(typed));
-    if (match === undefined && [...typed].every((one) => one === typed[0])) {
+    if (match === undefined && repeated) {
       match = order.find((index) => names[index].startsWith(typed[0]));
     }
     if (match !== undefined) setActive(match);

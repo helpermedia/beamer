@@ -557,6 +557,18 @@ test("a button that is no button element gets a tab stop", () => {
   expect(button.getAttribute("tabindex")).toBe("0");
 });
 
+test("a typed text that fits the active option keeps it", () => {
+  setup();
+  const { container, button, options } = select(["Out 1", "Out 2", "Out 3", "Out 4"]);
+  attachSelect(container, selectedIndex(0).store);
+  key(button, "o");
+  expect(active(options())).toBe(1);
+  // "ou" and "out" still fit Out 2: the active option stays.
+  key(button, "u");
+  key(button, "t");
+  expect(active(options())).toBe(1);
+});
+
 test("a press on the button of an open list closes it, also when the press takes the focus", () => {
   setup();
   const { container, button, list } = select(["Peak", "RMS", "Hold"]);
