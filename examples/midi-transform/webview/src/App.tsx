@@ -233,11 +233,9 @@ function App() {
             used={curveEnabled.value >= 0.5}
           />
           <div className="flex flex-1 flex-col gap-3">
-            <div className="flex items-start gap-3">
+            <div className="flex items-center gap-4">
               <Switch parameterId="velocity/enabled" label="Velocity curve" titled={false} />
-              <div className="flex-1">
-                <ShapeChoice shape={curve.shape} onChange={(shape) => setCurve({ ...curve, shape })} />
-              </div>
+              <ShapeChoice shape={curve.shape} onChange={(shape) => setCurve({ ...curve, shape })} />
             </div>
             <dl className="flex gap-4 px-2 text-[0.6875rem]">
               <div className="flex gap-2">
