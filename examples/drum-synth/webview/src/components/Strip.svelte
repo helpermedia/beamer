@@ -61,8 +61,12 @@
     <TextField parameter={levelParameter} bind:ref={levelField} />
   </div>
 
-  <p class="mt-1.5 text-[0.625rem] text-neutral-500">Output</p>
-  <div class="mt-1 w-full">
-    <Output parameter={outputParameter} />
+  <!-- The output in one row: its caption, then a small dropdown. The
+       caption is for the eye: the dropdown's name says it already. -->
+  <div class="mt-2 flex w-full items-center justify-between gap-1.5">
+    <span aria-hidden="true" class="text-[0.625rem] text-neutral-500">Output</span>
+    <div class="w-16">
+      <Output parameter={outputParameter} />
+    </div>
   </div>
 </section>

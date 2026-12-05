@@ -2,7 +2,7 @@
 
 **Purpose:** This document tracks which framework features are tested by example plugins and provides a roadmap for comprehensive feature coverage. Examples serve as both documentation and integration tests - implementing features in examples helps discover bugs early.
 
-**Last Updated:** 2026-11-23
+**Last Updated:** 2026-12-05
 **Current Examples:** gain, compressor, equalizer, delay, synthesizer, midi-transform, drum-synth, webview-demo, tuner
 
 ---
@@ -82,11 +82,11 @@
 | | Notes from the web UI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | The drum synth's pads play their drum with `playNote`, which reaches `midi_input()` |
 | | DAW undo grouping | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | beginEdit/endEdit |
 | | Plain HTML web UI (no build step) | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | webview/ without package.json |
-| | Enum choices (`valueTexts`) | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | Buttons for sync and stereo mode (delay), ratio (compressor), note and CC modes (midi-transform), outputs with names of their own (drum-synth) |
-| | Dropdown (`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | The shape of midi-transform's velocity curve: a select without a parameter (the shape is part of a `State` field), an icon in every option |
+| | Enum choices (`valueTexts`) | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | Buttons for sync and stereo mode (delay), ratio (compressor), note and CC modes (midi-transform); a dropdown of the outputs, with short names of its own (drum-synth) |
+| | Dropdown (`Select`) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | The shape of midi-transform's velocity curve: a React select without a parameter (the shape is part of a `State` field), an icon in every option; the output of each drum: a Svelte select on its parameter, four on one page, the list opening above the button where there is no room below (drum-synth) |
 | | Typed values (`_beamer/parameterTextToNormalized`) | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Text fields of dials and faders (delay, compressor, midi-transform, drum-synth, tuner, WebView Demo) |
 | | Packages for web UIs (`beamer-api`, `beamer-controls`, `beamer-react`) | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | From the bun workspace, read from source by Vite; drum-synth and tuner with `beamer-svelte` instead of `beamer-react`, `fallingLevels` of `beamer-controls` for the meters and the tuner's input level |
-| | Svelte web UI (`beamer-svelte`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | Faders, balance sliders, text fields and radio groups for the outputs as Svelte components, a parameter view for the strips' names and the levels' ranges, meters and a `State` field as Svelte stores (drum-synth); a dial, a switch, a text field and a parameter view (tuner) |
+| | Svelte web UI (`beamer-svelte`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | Faders, balance sliders, text fields and selects for the outputs as Svelte components, a parameter view for the strips' names and the levels' ranges, meters and a `State` field as Svelte stores (drum-synth); a dial, a switch, a text field and a parameter view (tuner) |
 | | Horizontal slider (`orientation`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | The balance of each drum, a lying slider with the thumb at `position` |
 
 **Legend:**

@@ -300,7 +300,7 @@ MIDI-triggered drum synthesizer with an editor in Svelte. It is a stereo instrum
 
 <p><img src="../docs/screenshots/drum-synth.png" alt="The editor of Drum Synth" width="560"></p>
 
-A bar with the plugin's name, two tabs and the Beamer logo. **Pads** has a big pad per drum, with its name and note, that plays the drum when pressed (or on Space or Enter once focused) and flashes on every hit, as bright as the hit is loud. **Mixer** has a channel strip per drum: its name with a light that flashes on every hit, the balance as a small horizontal slider, a fader for its level on a scale in dB with a meter of the drum beside it, the level as a value to type and the output it plays through. The tabs follow the ARIA tabs pattern (one tab stop, the arrow keys move between them). The editor remembers the tab it shows in a `State` field saved with the project and opens on Pads in a new one. When the host stops calling the plugin (a power button, an FX switch) the meters fall on their own; the pads and the lights fade on their own anyway. The editor scales with its window and has the look of the Beamer brand. Built with Svelte, Vite and Tailwind, the first example in Svelte.
+A bar with the plugin's name, two tabs and the Beamer logo. **Pads** has a big pad per drum, with its name and note, that plays the drum when pressed (or on Space or Enter once focused) and flashes on every hit, as bright as the hit is loud. **Mixer** has a channel strip per drum: its name with a light that flashes on every hit, the balance as a small horizontal slider, a fader for its level on a scale in dB with a meter of the drum beside it, the level as a value to type and a dropdown for the output it plays through, whose list opens over the strip where there is no room below. The tabs follow the ARIA tabs pattern (one tab stop, the arrow keys move between them). The editor remembers the tab it shows in a `State` field saved with the project and opens on Pads in a new one. When the host stops calling the plugin (a power button, an FX switch) the meters fall on their own; the pads and the lights fade on their own anyway. The editor scales with its window and has the look of the Beamer brand. Built with Svelte, Vite and Tailwind, the first example in Svelte.
 
 **Demonstrates:**
 - Multi-output auxiliary buses (`LAYOUTS`, `output_bus_info()`, `AuxiliaryBuffers`): a stereo main output and three stereo aux outputs that start off
@@ -317,7 +317,7 @@ A bar with the plugin's name, two tabs and the Beamer logo. **Pads** has a big p
 - Generic f32/f64 processing
 - A stream sender with every hit and a value sender with the held peak of each drum, from the audio thread
 - Notes from the web UI: the pads play their drum with `playNote` from beamer-api
-- The packages for web UIs: `beamer-controls` for the falling levels of the meters, `beamer-svelte` components for the faders, the balance sliders (`orientation="horizontal"`), the text fields and the radio groups for the outputs, a parameter view for the strips' names and the range of each level, the meters and the `State` field read as Svelte stores, used from the bun workspace
+- The packages for web UIs: `beamer-controls` for the falling levels of the meters, `beamer-svelte` components for the faders, the balance sliders (`orientation="horizontal"`), the text fields and the selects for the outputs (each bound to its parameter, named after it), a parameter view for the strips' names and the range of each level, the meters and the `State` field read as Svelte stores, used from the bun workspace
 
 ---
 
