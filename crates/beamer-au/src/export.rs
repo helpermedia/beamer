@@ -84,7 +84,10 @@ macro_rules! export_au {
         // Static initializer using ctor crate pattern.
         // This runs when the plugin library loads.
         #[used]
-        #[cfg_attr(target_os = "macos", link_section = "__DATA,__mod_init_func")]
+        #[cfg_attr(
+            any(target_os = "macos", target_os = "ios"),
+            link_section = "__DATA,__mod_init_func"
+        )]
         static __BEAMER_AU_INIT: extern "C" fn() = {
             extern "C" fn __beamer_au_register() {
                 __beamer_au_do_register();

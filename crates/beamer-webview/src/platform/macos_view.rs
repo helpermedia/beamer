@@ -15,17 +15,19 @@
 //! builds its menu.
 //!
 //! The class is registered at runtime under a name that is unique to this
-//! binary (see `macos_class.rs`).
+//! binary (see `apple_class.rs`).
 
 use std::ffi::CStr;
 
+use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{msg_send, sel, ClassType, MainThreadMarker};
-use objc2_foundation::NSString;
-use objc2_web_kit::WKWebView;
+use objc2_app_kit::NSView;
+use objc2_foundation::{NSNumber, NSString};
+use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
-use crate::platform::macos_class::class_name;
+use crate::platform::apple_class::class_name;
 
 /// Ivar name for whether dev tools are on in this web view.
 const DEV_TOOLS_IVAR: &CStr = c"_beamerDevTools";
@@ -142,7 +144,7 @@ pub fn alloc_web_view(_mtm: MainThreadMarker) -> Allocated<WKWebView> {
 }
 
 /// Keep the menu items of dev tools in a web view of the subclass.
-pub fn set_dev_tools(web_view: &WKWebView, _mtm: MainThreadMarker) {
+fn set_dev_tools(web_view: &WKWebView, _mtm: MainThreadMarker) {
     let ivar = web_view_class()
         .instance_variable(DEV_TOOLS_IVAR)
         .expect("dev tools ivar must exist");
@@ -150,4 +152,83 @@ pub fn set_dev_tools(web_view: &WKWebView, _mtm: MainThreadMarker) {
     // ivar as a Bool. The marker proves that this runs on the main thread,
     // where the menu reads it.
     unsafe { *ivar.load_ptr::<Bool>(web_view) = Bool::YES };
+}
+
+/// Turn the dev tools on: Reload and Inspect Element in the context menu and
+/// the page in Safari's Develop menu.
+///
+/// # Safety
+///
+/// `configuration` must be the one `web_view` was created with.
+pub unsafe fn enable_dev_tools(
+    web_view: &WKWebView,
+    configuration: &WKWebViewConfiguration,
+    mtm: MainThreadMarker,
+) {
+    // The context menu keeps Reload and Inspect Element.
+    set_dev_tools(web_view, mtm);
+
+    // The developer extras preference adds Inspect Element to the context
+    // menu. The `inspectable` property lets Safari's Develop menu inspect
+    // the page.
+    // SAFETY: the marker proves that this runs on the main thread.
+    // WKPreferences supports KVC for developerExtrasEnabled. The web view
+    // shares the preferences object of its configuration.
+    unsafe {
+        let preferences: Retained<AnyObject> = msg_send![configuration, preferences];
+        let key = NSString::from_str("developerExtrasEnabled");
+        let value = NSNumber::new_bool(true);
+        let _: () = msg_send![&*preferences, setValue: &*value, forKey: &*key];
+
+        web_view.setInspectable(true);
+    }
+}
+
+/// Opaque CGColor type with correct encoding for objc2 msg_send.
+#[repr(C)]
+struct CGColor([u8; 0]);
+
+// SAFETY: CGColorRef has ObjC type encoding ^{CGColor=}.
+unsafe impl RefEncode for CGColor {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[]));
+}
+
+/// Paint `rgba` on the layer of the parent (unless it is all zero) and let
+/// the web view paint no background of its own. That prevents a white flash
+/// while the page loads.
+///
+/// # Safety
+///
+/// Must be called on the main thread.
+pub unsafe fn set_background(parent_view: &NSView, web_view: &WKWebView, rgba: [u8; 4]) {
+    let [r, g, b, a] = rgba;
+    if r != 0 || g != 0 || b != 0 || a != 0 {
+        extern "C" {
+            fn CGColorCreateSRGB(red: f64, green: f64, blue: f64, alpha: f64) -> *const CGColor;
+            fn CGColorRelease(color: *const CGColor);
+        }
+        // SAFETY: parent_view is valid; the caller is on the main thread.
+        // CGColorCreateSRGB returns a +1 retained CGColor.
+        unsafe {
+            let _: () = msg_send![parent_view, setWantsLayer: true];
+            let layer: *mut AnyObject = msg_send![parent_view, layer];
+            if !layer.is_null() {
+                let cg_color = CGColorCreateSRGB(
+                    r as f64 / 255.0,
+                    g as f64 / 255.0,
+                    b as f64 / 255.0,
+                    a as f64 / 255.0,
+                );
+                let _: () = msg_send![layer, setBackgroundColor: cg_color];
+                CGColorRelease(cg_color);
+            }
+        }
+    }
+
+    // Disable default white background.
+    let key = NSString::from_str("drawsBackground");
+    let value = NSNumber::new_bool(false);
+    // SAFETY: WKWebView supports KVC for drawsBackground on macOS; the
+    // caller is on the main thread.
+    let _: () = unsafe { msg_send![web_view, setValue: &*value, forKey: &*key] };
 }

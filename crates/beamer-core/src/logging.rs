@@ -7,7 +7,7 @@
 //! ([`Config::with_logging`]). The format wrapper then calls [`init`]
 //! when it starts.
 //!
-//! On macOS the messages go to the unified system log, under the subsystem
+//! On macOS and iOS the messages go to the unified system log, under the subsystem
 //! of the plugin and a category per plugin format. That works in every
 //! host and also in the sandboxed process of an AUv3. Read them in
 //! Console.app or with
@@ -89,10 +89,10 @@ fn line(record: &log::Record<'_>) -> String {
     format!("{} {}: {}", record.level(), record.target(), record.args()).replace('\0', " ")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 use system_log::SystemLogger;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod system_log {
     use std::ffi::{c_char, c_void, CString};
 
@@ -161,10 +161,10 @@ mod system_log {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 use other::SystemLogger;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod other {
     /// Without a system log to write to, the logger drops every message.
     pub(super) struct SystemLogger;
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(text, "WARN beamer_au::render: dropped 3 events");
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[test]
     fn test_levels_go_to_the_types_of_the_system_log() {
         assert_eq!(system_log::kind(log::Level::Error), 0x10);

@@ -24,9 +24,13 @@ workspace = true
 # Internal utilities crate (zero external deps)
 beamer-utils = { workspace = true }
 log = { workspace = true }
-backtrace = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# The stack of an allocation in process(), for the allocation check. The
+# crate does not build for iOS, where the check reports without a stack.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+backtrace = { workspace = true, optional = true }
 
 # Installs the checking allocator, so it needs the feature.
 [[test]]

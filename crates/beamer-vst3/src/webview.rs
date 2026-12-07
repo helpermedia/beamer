@@ -611,7 +611,7 @@ fn get_or_register_timer_class() -> &'static objc2::runtime::AnyClass {
 
     // The name is unique to this binary, so that plugin binaries in one host
     // process do not share the class and each other's timer callback.
-    let c_name = beamer_webview::platform::macos_class::class_name(
+    let c_name = beamer_webview::platform::apple_class::class_name(
         "BeamerSyncTimerTarget",
         sync_timer_fired as *const () as usize,
     );

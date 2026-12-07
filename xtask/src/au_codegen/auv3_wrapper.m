@@ -2,7 +2,6 @@
 
 #import <AudioToolbox/AudioToolbox.h>
 #import <AVFoundation/AVFoundation.h>
-#import <Cocoa/Cocoa.h>
 #import <CoreAudioKit/CoreAudioKit.h>
 #import <Foundation/Foundation.h>
 #include <os/lock.h>
@@ -12,6 +11,7 @@
 #include "BeamerAuBridge.h"
 #include "au_ipc_helpers.h"
 #include "au_layout_helpers.h"
+#include "au_view_types.h"
 
 // =============================================================================
 // MARK: - Constants
@@ -448,9 +448,9 @@ typedef struct {
 @interface {{WRAPPER_CLASS}} ()
 @property (nonatomic) AUAudioUnitBusArray* inputBusArray;
 @property (nonatomic) AUAudioUnitBusArray* outputBusArray;
-- (void)_editorShown:(NSView*)view;
-- (void)_editorHidden:(NSView*)view;
-- (void)_editorResized:(NSView*)view;
+- (void)_editorShown:(BeamerAuView*)view;
+- (void)_editorHidden:(BeamerAuView*)view;
+- (void)_editorResized:(BeamerAuView*)view;
 - (void)_editorGone:(const void*)view;
 - (void)_pageGone;
 @end
@@ -553,14 +553,13 @@ static void BeamerAuv3RestoreNames(AUAudioUnitBusArray* buses, NSDictionary* nam
 // controller go. It tells the wrapper when it enters or leaves a window,
 // when its size changes and when the host lets it go, so that the WebView
 // and its sync timer only run while the editor can be seen.
-@interface {{WRAPPER_CLASS}}EditorView : NSView
+@interface {{WRAPPER_CLASS}}EditorView : BeamerAuView
 @property (nonatomic, weak) {{WRAPPER_CLASS}}* wrapper;
 @end
 
 @implementation {{WRAPPER_CLASS}}EditorView
 
-- (void)viewDidMoveToWindow {
-    [super viewDidMoveToWindow];
+- (void)_windowChanged {
     if (self.window != nil) {
         [self.wrapper _editorShown:self];
     } else {
@@ -568,10 +567,31 @@ static void BeamerAuv3RestoreNames(AUAudioUnitBusArray* buses, NSDictionary* nam
     }
 }
 
+#if TARGET_OS_IPHONE
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self _windowChanged];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self.wrapper _editorResized:self];
+}
+
+#else
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self _windowChanged];
+}
+
 - (void)setFrameSize:(NSSize)size {
     [super setFrameSize:size];
     [self.wrapper _editorResized:self];
 }
+
+#endif
 
 - (void)dealloc {
     // The host let the view go, possibly without taking it out of a window.
@@ -582,11 +602,25 @@ static void BeamerAuv3RestoreNames(AUAudioUnitBusArray* buses, NSDictionary* nam
 
 // The view controller of an editor. For hosts that keep it, it also reports
 // a window that is hidden and shown again with the view still in it.
-@interface {{WRAPPER_CLASS}}EditorController : NSViewController
+@interface {{WRAPPER_CLASS}}EditorController : AUViewControllerBase
 @property (nonatomic, weak) {{WRAPPER_CLASS}}* wrapper;
 @end
 
 @implementation {{WRAPPER_CLASS}}EditorController
+
+#if TARGET_OS_IPHONE
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.wrapper _editorShown:self.view];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [self.wrapper _editorHidden:self.view];
+}
+
+#else
 
 - (void)viewWillAppear {
     [super viewWillAppear];
@@ -597,6 +631,8 @@ static void BeamerAuv3RestoreNames(AUAudioUnitBusArray* buses, NSDictionary* nam
     [super viewDidDisappear];
     [self.wrapper _editorHidden:self.view];
 }
+
+#endif
 
 @end
 
@@ -1823,7 +1859,13 @@ static void beamer_auv3_on_loaded(void* context) {
     // there makes the base class list none (and refuse to save, delete or
     // read one). The flag is also set in the extension until the system
     // has opened the unit, so code in init must not rely on this answer.
+#if TARGET_OS_IPHONE
+    // iOS has no such flag. A host never loads the unit into its own
+    // process there. Only the plugin's own app does, which is no extension.
+    return [NSBundle.mainBundle.bundlePath.pathExtension isEqualToString:@"appex"];
+#else
     return !self.isLoadedInProcess;
+#endif
 }
 
 // Whether the unit is an instrument or a generator with several output
@@ -1902,7 +1944,7 @@ static void beamer_auv3_on_loaded(void* context) {
 // class (Logic Pro), the AUViewController extension in
 // auv3_extension_editor.m provides the editor independently.
 - (void)requestViewControllerWithCompletionHandler:
-    (void (^)(NSViewController* _Nullable))completionHandler {
+    (void (^)(AUViewControllerBase* _Nullable))completionHandler {
     if (!beamer_au_has_editor(_rustInstance)) {
         completionHandler(nil);
         return;
@@ -1920,10 +1962,10 @@ static void beamer_auv3_on_loaded(void* context) {
     beamer_au_get_editor_size(_rustInstance, &width, &height);
 
     {{WRAPPER_CLASS}}EditorView* container = [[{{WRAPPER_CLASS}}EditorView alloc]
-        initWithFrame:NSMakeRect(0, 0, width, height)];
+        initWithFrame:CGRectMake(0, 0, width, height)];
     {{WRAPPER_CLASS}}EditorController* vc = [[{{WRAPPER_CLASS}}EditorController alloc] init];
     vc.view = container;
-    vc.preferredContentSize = NSMakeSize(width, height);
+    vc.preferredContentSize = CGSizeMake(width, height);
 
     // Create the WebView right away, so that its content loads before the
     // host shows the view.
@@ -1940,7 +1982,7 @@ static void beamer_auv3_on_loaded(void* context) {
 
 // Create the WebView of the editor in `container` and start following the
 // plugin: its parameter values and the events it emits.
-- (BOOL)_openEditorIn:(NSView*)container {
+- (BOOL)_openEditorIn:(BeamerAuView*)container {
     uint8_t bgColor[4];
     beamer_au_get_editor_background_color(bgColor);
 
@@ -2009,7 +2051,7 @@ static void beamer_auv3_on_loaded(void* context) {
 
 // The view of the editor entered a window: build the WebView again if
 // -_editorHidden: removed it.
-- (void)_editorShown:(NSView*)view {
+- (void)_editorShown:(BeamerAuView*)view {
     if ((__bridge const void*)view != _editorView) {
         return;
     }
@@ -2024,7 +2066,7 @@ static void beamer_auv3_on_loaded(void* context) {
 // of the run loop: a host that moves the view to another window takes it
 // out of one and puts it into the other right away. The page keeps its
 // state then.
-- (void)_editorHidden:(NSView*)view {
+- (void)_editorHidden:(BeamerAuView*)view {
     if ((__bridge const void*)view != _editorView) {
         return;
     }
@@ -2045,7 +2087,7 @@ static void beamer_auv3_on_loaded(void* context) {
 }
 
 // The size of the view of the editor changed: the WebView follows it.
-- (void)_editorResized:(NSView*)view {
+- (void)_editorResized:(BeamerAuView*)view {
     if ((__bridge const void*)view != _editorView) {
         return;
     }
@@ -2053,11 +2095,11 @@ static void beamer_auv3_on_loaded(void* context) {
 }
 
 // Give the WebView the bounds of its container.
-- (void)_fitEditorTo:(NSView*)container {
+- (void)_fitEditorTo:(BeamerAuView*)container {
     if (_webviewHandle == NULL) {
         return;
     }
-    NSSize size = container.bounds.size;
+    CGSize size = container.bounds.size;
     beamer_webview_set_frame(_webviewHandle, 0, 0, (int32_t)size.width, (int32_t)size.height);
 }
 

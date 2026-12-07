@@ -1,4 +1,4 @@
-// Bridge from Rust to the macOS unified system log. os_log_with_type is a
+// Bridge from Rust to the unified system log of macOS and iOS. os_log_with_type is a
 // macro that needs a format string known at compile time, so the message
 // is passed as one public string argument.
 

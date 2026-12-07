@@ -67,15 +67,26 @@
 //!
 //! ## Platform Support
 //!
-//! This crate only compiles on macOS. On other platforms, the crate is empty
-//! but still compiles to allow cross-compilation checks.
+//! This crate only has content on macOS and iOS. On other platforms it is
+//! empty but still compiles, to allow cross-compilation checks.
 
-#![cfg_attr(not(target_os = "macos"), allow(unused))]
+#![cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(unused))]
+
+/// Items for the systems that have Audio Units: macOS and iOS.
+macro_rules! audio_unit_systems {
+    ($($item:item)*) => {
+        $(
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            $item
+        )*
+    };
+}
 
 // Force-link beamer-webview so its C-ABI symbols (beamer_webview_create, etc.)
 // are available to the ObjC AU wrapper at link time.
-#[cfg(target_os = "macos")]
-extern crate beamer_webview;
+audio_unit_systems! {
+    extern crate beamer_webview;
+}
 
 // =============================================================================
 // Platform-independent modules
@@ -92,57 +103,38 @@ pub use error::{PluginError, PluginResult};
 pub use beamer_core::Config;
 
 // =============================================================================
-// macOS-only modules
+// Modules of the Audio Unit systems
 // =============================================================================
 
-#[cfg(target_os = "macos")]
-pub mod bridge;
-#[cfg(target_os = "macos")]
-pub mod buffer_storage;
-#[cfg(target_os = "macos")]
-pub mod buffers;
+audio_unit_systems! {
+    pub mod bridge;
+    pub mod buffer_storage;
+    pub mod buffers;
 
-// Audio Unit channel layouts of the channel sets.
-#[cfg(target_os = "macos")]
-mod channel_labels;
-#[cfg(target_os = "macos")]
-pub mod error_helpers;
-#[cfg(target_os = "macos")]
-pub mod export;
-#[cfg(target_os = "macos")]
-pub mod factory;
-#[cfg(target_os = "macos")]
-pub mod instance;
-#[cfg(target_os = "macos")]
-pub mod lifecycle;
-#[cfg(target_os = "macos")]
-mod objc_block;
-#[cfg(target_os = "macos")]
-pub mod processor;
-#[cfg(target_os = "macos")]
-pub mod render;
-#[cfg(target_os = "macos")]
-mod shared_state;
-#[cfg(target_os = "macos")]
-mod transport;
+    // Audio Unit channel layouts of the channel sets.
+    mod channel_labels;
+    pub mod error_helpers;
+    pub mod export;
+    pub mod factory;
+    pub mod instance;
+    pub mod lifecycle;
+    mod objc_block;
+    pub mod processor;
+    pub mod render;
+    mod shared_state;
+    mod transport;
 
-// Re-exports for macOS-only modules
-#[cfg(target_os = "macos")]
-pub use beamer_core::{BusType, CachedBusConfig, CachedBusInfo};
-#[cfg(target_os = "macos")]
-pub use error_helpers::{DEFAULT_CHANNEL_COUNT, DEFAULT_MAX_FRAMES, DEFAULT_SAMPLE_RATE};
-#[cfg(target_os = "macos")]
-pub use instance::AuPluginInstance;
-#[cfg(target_os = "macos")]
-pub use processor::AuProcessor;
-#[cfg(target_os = "macos")]
-pub use render::{AuParameterEvent, ParameterEventBuffer};
+    // Re-exports of these modules.
+    pub use beamer_core::{BusType, CachedBusConfig, CachedBusInfo};
+    pub use error_helpers::{DEFAULT_CHANNEL_COUNT, DEFAULT_MAX_FRAMES, DEFAULT_SAMPLE_RATE};
+    pub use instance::AuPluginInstance;
+    pub use processor::AuProcessor;
+    pub use render::{AuParameterEvent, ParameterEventBuffer};
 
-// C-ABI bridge exports for hybrid AU architecture
-#[cfg(target_os = "macos")]
-pub use bridge::{
-    BeamerAuBusConfig, BeamerAuBusInfo, BeamerAuBusType, BeamerAuInstanceHandle,
-    BeamerAuParameterInfo, BeamerAuPresetInfo, BeamerAuSampleFormat, BeamerInstanceHandle,
-};
-#[cfg(target_os = "macos")]
-pub use transport::BeamerAuTransport;
+    // C-ABI bridge exports for hybrid AU architecture.
+    pub use bridge::{
+        BeamerAuBusConfig, BeamerAuBusInfo, BeamerAuBusType, BeamerAuInstanceHandle,
+        BeamerAuParameterInfo, BeamerAuPresetInfo, BeamerAuSampleFormat, BeamerInstanceHandle,
+    };
+    pub use transport::BeamerAuTransport;
+}

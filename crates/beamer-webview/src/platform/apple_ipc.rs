@@ -1,7 +1,7 @@
 //! IPC support: WKScriptMessageHandler and WKNavigationDelegate.
 //!
 //! The two ObjC classes are registered at runtime under names that are unique
-//! to this binary (see `macos_class.rs`), so every plugin binary in a host
+//! to this binary (see `apple_class.rs`), so every plugin binary in a host
 //! process uses its own classes and its own method implementations.
 
 use std::ffi::{c_void, CStr};
@@ -14,7 +14,7 @@ use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
 use objc2::{msg_send, sel, ClassType, MainThreadMarker};
 use objc2_foundation::{NSObject, NSProcessInfo, NSURLRequest};
 
-use crate::platform::macos_class::class_name;
+use crate::platform::apple_class::class_name;
 use crate::{LoadedCallback, MessageCallback, PageGoneCallback};
 
 // ---------------------------------------------------------------------------

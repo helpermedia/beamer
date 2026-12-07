@@ -1,7 +1,7 @@
 //! Custom URL scheme handler for serving embedded assets.
 //!
 //! Uses `ClassBuilder` instead of `define_class!` so that the ObjC class name
-//! can be generated at runtime (see `macos_class.rs`). This allows multiple
+//! can be generated at runtime (see `apple_class.rs`). This allows multiple
 //! Beamer plugins in the same host process to each register their own scheme
 //! handler without colliding on a shared class name.
 //!
@@ -19,7 +19,7 @@ use objc2_foundation::{
 
 use crate::assets::EmbeddedAssets;
 use crate::mime::mime_for_path;
-use crate::platform::macos_class::class_name;
+use crate::platform::apple_class::class_name;
 
 /// Ivar name for the `*const EmbeddedAssets` pointer on each handler instance.
 const ASSETS_IVAR: &std::ffi::CStr = c"_beamerAssets";

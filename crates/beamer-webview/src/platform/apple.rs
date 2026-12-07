@@ -1,31 +1,34 @@
-//! macOS WKWebView implementation.
+//! WKWebView implementation for macOS and iOS.
+//!
+//! What differs between the two is in `macos_view.rs` and `ios_view.rs`:
+//! the class of the web view, its background and what an editor turns off
+//! in it.
 
 use std::ffi::c_void;
 
-use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSView;
-
-/// Opaque CGColor type with correct encoding for objc2 msg_send.
-#[repr(C)]
-struct CGColor([u8; 0]);
-
-// SAFETY: CGColorRef has ObjC type encoding ^{CGColor=}.
-unsafe impl RefEncode for CGColor {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[]));
-}
-use objc2_foundation::{NSNumber, NSString, NSURL, NSURLRequest};
-use objc2_web_kit::{WKURLSchemeHandler, WKWebView, WKWebViewConfiguration};
+#[cfg(target_os = "macos")]
+use objc2_app_kit::NSView as ParentView;
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_foundation::{NSString, NSURL, NSURLRequest};
+#[cfg(target_os = "ios")]
+use objc2_ui_kit::UIView as ParentView;
+#[cfg(target_os = "macos")]
+use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKURLSchemeHandler, WKWebViewConfiguration};
 
 use crate::error::{Result, WebViewError};
-use crate::platform::macos_scheme::new_scheme_handler;
-use crate::platform::macos_view::{alloc_web_view, set_dev_tools};
+use crate::platform::apple_scheme::new_scheme_handler;
+#[cfg(target_os = "ios")]
+use crate::platform::ios_view::{self as platform_view, WKWebView};
+#[cfg(target_os = "macos")]
+use crate::platform::macos_view as platform_view;
 use crate::{WebViewConfig, BEAMER_RUNTIME_JS};
 
-/// macOS WebView backed by WKWebView.
-pub struct MacosWebView {
+/// WebView of macOS and iOS, backed by WKWebView.
+pub struct AppleWebView {
     webview: Retained<WKWebView>,
     /// Retained reference to the navigation delegate to prevent deallocation.
     _nav_delegate: Retained<AnyObject>,
@@ -33,13 +36,14 @@ pub struct MacosWebView {
     _msg_handler: Option<Retained<AnyObject>>,
 }
 
-impl MacosWebView {
-    /// Attach a WKWebView to the given parent NSView.
+impl AppleWebView {
+    /// Attach a WKWebView to the given parent view.
     ///
     /// # Safety
     ///
-    /// `parent` must be a valid `NSView` pointer provided by the VST3 host.
-    /// Must be called from the main thread.
+    /// `parent` must be a valid pointer to a view of the host or of the
+    /// plugin's wrapper: an `NSView` on macOS, a `UIView` on iOS. Must be
+    /// called from the main thread.
     pub unsafe fn attach_to_parent(
         parent: *mut c_void,
         config: &WebViewConfig<'_>,
@@ -52,8 +56,8 @@ impl MacosWebView {
             WebViewError::CreationFailed("must be called from the main thread".into())
         })?;
 
-        // SAFETY: caller guarantees `parent` is a valid NSView pointer.
-        let parent_view: &NSView = unsafe { &*(parent as *const NSView) };
+        // SAFETY: caller guarantees `parent` is a valid view pointer.
+        let parent_view: &ParentView = unsafe { &*(parent as *const ParentView) };
         let frame = parent_view.frame();
 
         // SAFETY: WKWebViewConfiguration::new is safe when called on the main thread.
@@ -94,7 +98,8 @@ impl MacosWebView {
                 let obj: *mut AnyObject = objc2::msg_send![
                     obj,
                     initWithSource: &*ns_source,
-                    injectionTime: 0u64, // WKUserScriptInjectionTimeAtDocumentStart
+                    // WKUserScriptInjectionTimeAtDocumentStart.
+                    injectionTime: 0u64,
                     forMainFrameOnly: true
                 ];
                 assert!(!obj.is_null(), "WKUserScript alloc+init returned nil");
@@ -106,7 +111,7 @@ impl MacosWebView {
             if let Some(callback) = config.message_callback {
                 // SAFETY: callback and context are valid per caller contract.
                 let handler = unsafe {
-                    crate::platform::macos_ipc::new_message_handler(
+                    crate::platform::apple_ipc::new_message_handler(
                         callback,
                         config.callback_context,
                         mtm,
@@ -126,6 +131,10 @@ impl MacosWebView {
             }
         }
 
+        // What an editor turns off through the page (see `ios_view.rs`).
+        #[cfg(target_os = "ios")]
+        platform_view::add_user_scripts(&content_controller, mtm);
+
         let request = if let Some(url) = config.url {
             let url_str = NSString::from_str(url);
             let nsurl = NSURL::URLWithString(&url_str).ok_or_else(|| {
@@ -142,18 +151,22 @@ impl MacosWebView {
             None
         };
 
-        // The subclass accepts the first click in a window that is not
-        // active (see `macos_view.rs`).
+        // On macOS a subclass that accepts the first click in a window that
+        // is not active (see `macos_view.rs`).
         // SAFETY: frame and wk_config are valid; we are on the main thread.
         let webview = unsafe {
-            WKWebView::initWithFrame_configuration(alloc_web_view(mtm), frame, &wk_config)
+            WKWebView::initWithFrame_configuration(
+                platform_view::alloc_web_view(mtm),
+                frame,
+                &wk_config,
+            )
         };
 
         // The navigation delegate reports a gone page and a finished load
         // and replaces an ended web content process, also without callbacks.
         // SAFETY: page_gone, loaded and context are valid per caller contract.
         let nav_delegate = unsafe {
-            crate::platform::macos_ipc::new_navigation_delegate(
+            crate::platform::apple_ipc::new_navigation_delegate(
                 config.page_gone_callback,
                 config.loaded_callback,
                 request.as_deref(),
@@ -167,61 +180,22 @@ impl MacosWebView {
         }
 
         if config.dev_tools {
-            // The context menu keeps Reload and Inspect Element (see
-            // `macos_view.rs`).
-            set_dev_tools(&webview, mtm);
-
-            // The developer extras preference adds Inspect Element to the
-            // context menu. The `inspectable` property lets Safari's
-            // Develop menu inspect the page.
-            // SAFETY: webview is valid and we are on the main thread.
-            // WKPreferences supports KVC for developerExtrasEnabled.
-            unsafe {
-                // The web view shares the preferences object of the
-                // configuration it was created with.
-                let preferences: Retained<AnyObject> =
-                    objc2::msg_send![&wk_config, preferences];
-                let key = NSString::from_str("developerExtrasEnabled");
-                let value = NSNumber::new_bool(true);
-                let _: () = objc2::msg_send![&*preferences, setValue: &*value, forKey: &*key];
-
-                webview.setInspectable(true);
-            }
+            // SAFETY: webview and wk_config are valid; we are on the main
+            // thread.
+            unsafe { platform_view::enable_dev_tools(&webview, &wk_config, mtm) };
         }
 
-        // Background color on parent layer to prevent white flash.
-        let [r, g, b, a] = config.background_color;
-        if r != 0 || g != 0 || b != 0 || a != 0 {
-            extern "C" {
-                fn CGColorCreateSRGB(
-                    red: f64, green: f64, blue: f64, alpha: f64,
-                ) -> *const CGColor;
-                fn CGColorRelease(color: *const CGColor);
-            }
-            // SAFETY: parent_view is valid; we are on the main thread.
-            // CGColorCreateSRGB returns a +1 retained CGColor.
-            unsafe {
-                let _: () = objc2::msg_send![parent_view, setWantsLayer: true];
-                let layer: *mut objc2::runtime::AnyObject =
-                    objc2::msg_send![parent_view, layer];
-                if !layer.is_null() {
-                    let cg_color = CGColorCreateSRGB(
-                        r as f64 / 255.0,
-                        g as f64 / 255.0,
-                        b as f64 / 255.0,
-                        a as f64 / 255.0,
-                    );
-                    let _: () = objc2::msg_send![layer, setBackgroundColor: cg_color];
-                    CGColorRelease(cg_color);
-                }
-            }
-        }
+        // The parent shows the background color while the page loads, the
+        // web view paints none of its own.
+        // SAFETY: parent_view and webview are valid; we are on the main
+        // thread.
+        unsafe { platform_view::set_background(parent_view, &webview, config.background_color) };
 
-        // Disable default white background.
-        let key = NSString::from_str("drawsBackground");
-        let value = NSNumber::new_bool(false);
-        // SAFETY: WKWebView supports KVC for drawsBackground; we are on the main thread.
-        let _: () = unsafe { objc2::msg_send![&webview, setValue: &*value, forKey: &*key] };
+        // SAFETY: webview is valid; we are on the main thread.
+        #[cfg(target_os = "ios")]
+        unsafe {
+            platform_view::turn_off_page_behavior(&webview)
+        };
 
         if let Some(request) = &request {
             // SAFETY: webview and request are valid; we are on the main thread.
@@ -239,9 +213,9 @@ impl MacosWebView {
 
     /// Update the WebView frame.
     pub fn set_frame(&self, x: i32, y: i32, width: i32, height: i32) {
-        let frame = objc2_foundation::NSRect::new(
-            objc2_foundation::NSPoint::new(x as f64, y as f64),
-            objc2_foundation::NSSize::new(width as f64, height as f64),
+        let frame = CGRect::new(
+            CGPoint::new(x as f64, y as f64),
+            CGSize::new(width as f64, height as f64),
         );
         self.webview.setFrame(frame);
     }
@@ -280,7 +254,7 @@ impl MacosWebView {
 // Dropping the WebView detaches it. The parent view retains the WKWebView, so
 // without this it would stay on screen and keep calling the IPC callbacks with
 // a context pointer its owner has already freed.
-impl Drop for MacosWebView {
+impl Drop for AppleWebView {
     fn drop(&mut self) {
         self.detach();
     }

@@ -1,25 +1,29 @@
 //! Platform-specific WebView implementations.
 
-#[cfg(target_os = "macos")]
-pub mod macos;
+// macOS and iOS share one implementation on WKWebView.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod apple;
 
-#[cfg(target_os = "macos")]
-pub mod macos_class;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod apple_class;
 
-#[cfg(target_os = "macos")]
-pub mod macos_scheme;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod apple_scheme;
 
-#[cfg(target_os = "macos")]
-pub mod macos_ipc;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod apple_ipc;
 
 #[cfg(target_os = "macos")]
 pub mod macos_view;
 
+#[cfg(target_os = "ios")]
+pub mod ios_view;
+
 #[cfg(target_os = "windows")]
 pub mod windows;
 
-#[cfg(target_os = "macos")]
-pub use macos::MacosWebView as PlatformWebView;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use apple::AppleWebView as PlatformWebView;
 
 #[cfg(target_os = "windows")]
 pub use windows::WindowsWebView as PlatformWebView;

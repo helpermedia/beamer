@@ -8,7 +8,7 @@
 pub use beamer_core::{PluginError, PluginResult};
 
 // OSStatus error codes commonly used in Audio Unit
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod os_status {
     /// No error.
     pub const NO_ERR: i32 = 0;

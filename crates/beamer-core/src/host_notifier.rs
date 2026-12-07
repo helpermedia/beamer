@@ -136,12 +136,12 @@ impl Shared {
 /// wake-up of the main thread, no lock and no allocation. Changes noted
 /// before a delivery come together in one call of the target.
 ///
-/// On macOS the delivery runs on the main dispatch queue. Elsewhere there
+/// On macOS and iOS the delivery runs on the main dispatch queue. Elsewhere there
 /// is no main-thread delivery yet: changes wait for
 /// [`deliver()`](Self::deliver).
 pub struct HostNotifier {
     shared: Arc<Shared>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     source: dispatch::Source,
 }
 
@@ -154,7 +154,7 @@ impl HostNotifier {
             replacement: Mutex::new(None),
         });
         Self {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             source: dispatch::Source::new(Arc::clone(&shared)),
             shared,
         }
@@ -177,11 +177,11 @@ impl HostNotifier {
         // The old target is dropped outside the lock.
         drop(old);
         // Changes that waited for a target go out now.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         if has_target && self.shared.pending.load(Ordering::Acquire) != 0 {
             self.source.wake();
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let _ = has_target;
     }
 
@@ -192,7 +192,7 @@ impl HostNotifier {
             return;
         }
         self.shared.pending.fetch_or(changes.0, Ordering::AcqRel);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         self.source.wake();
     }
 
@@ -221,7 +221,7 @@ impl Drop for HostNotifier {
 }
 
 /// The main dispatch queue and a source that runs a delivery on it.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod dispatch {
     use std::ffi::c_void;
     use std::sync::Arc;

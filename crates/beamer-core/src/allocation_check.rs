@@ -23,6 +23,9 @@
 //! must do so before the format wrapper starts, or Beamer's logger comes
 //! first.
 //!
+//! On iOS a violation is counted and logged without its stack, the first
+//! one only: the stack comes from a crate that does not build for iOS.
+//!
 //! ```rust,ignore
 //! // In a test of the plugin: the processor neither allocates nor frees.
 //! let (_, counts) = beamer::allocation_check::count_in_process(|| {
@@ -134,6 +137,7 @@ mod imp {
 
     /// Frames of a stack shown in a report, after the check's own. The
     /// system log cuts long messages.
+    #[cfg(not(target_os = "ios"))]
     const SHOWN_FRAMES: usize = 6;
 
     /// Frames from the top of a stack that tell its place: the host's part
@@ -299,6 +303,7 @@ mod imp {
 
     /// The return addresses of the current stack. Walking it allocates
     /// nothing; the names are looked up for the report.
+    #[cfg(not(target_os = "ios"))]
     fn capture() -> Frames {
         let mut frames = Frames::EMPTY;
         backtrace::trace(|frame| {
@@ -307,6 +312,13 @@ mod imp {
             frames.count < MAX_FRAMES
         });
         frames
+    }
+
+    /// No stack on iOS: the crate that walks it does not build there. With
+    /// every violation at the same unknown place, the first one is reported.
+    #[cfg(target_os = "ios")]
+    fn capture() -> Frames {
+        Frames::EMPTY
     }
 
     pub(super) fn process_ended() {
@@ -382,6 +394,7 @@ mod imp {
     /// The names (and places, when known) of the frames of a stack, from the
     /// first one outside the check and the standard library: the code that
     /// allocated.
+    #[cfg(not(target_os = "ios"))]
     fn frame_lines(frames: &Frames) -> Vec<String> {
         let mut lines = Vec::new();
         let mut in_check = true;
@@ -421,7 +434,14 @@ mod imp {
         lines
     }
 
+    /// The report's line in place of a stack, which iOS builds do not have.
+    #[cfg(target_os = "ios")]
+    fn frame_lines(_frames: &Frames) -> Vec<String> {
+        vec!["(no stack on iOS: run the plugin's tests or a desktop build to see it)".to_string()]
+    }
+
     /// The last three parts of a source path: enough to find the file.
+    #[cfg(not(target_os = "ios"))]
     fn short_path(file: &std::path::Path) -> String {
         let parts: Vec<_> = file.iter().collect();
         let start = parts.len().saturating_sub(3);

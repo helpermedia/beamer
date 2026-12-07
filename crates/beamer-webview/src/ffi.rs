@@ -1,18 +1,18 @@
 //! C-ABI exports for the generated AU wrappers.
 //!
-//! These functions wrap `MacosWebView` so the AUv2 and AUv3 wrappers can
+//! These functions wrap `AppleWebView` so the AUv2 and AUv3 wrappers can
 //! create and manage a WKWebView without reimplementing the setup logic.
 //! The same Rust platform code serves VST3 (through direct Rust calls) and
 //! the Audio Units (through these C-ABI functions). In both, the Web
 //! Inspector is enabled in debug builds of the plugin.
 
-#[cfg(target_os = "macos")]
-mod macos_ffi {
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod apple_ffi {
     use std::ffi::{c_char, c_void, CStr};
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::ptr;
 
-    use crate::platform::macos::MacosWebView;
+    use crate::platform::apple::AppleWebView;
     use crate::WebViewConfig;
 
     /// Read 4 bytes from a pointer, or return `[0; 4]` if null.
@@ -31,7 +31,7 @@ mod macos_ffi {
     ///
     /// # Safety
     ///
-    /// - `parent` must be a valid `NSView*` pointer
+    /// - `parent` must be a valid `NSView*` pointer (on iOS a `UIView*`)
     /// - `assets` must be a valid `*const EmbeddedAssets` with `'static` lifetime
     /// - `background_color` must point to 4 bytes (RGBA) or be null
     /// - Must be called from the main thread
@@ -66,8 +66,8 @@ mod macos_ffi {
                 callback_context: std::ptr::null_mut(),
             };
 
-            // SAFETY: caller guarantees parent is a valid NSView pointer on main thread.
-            let webview = unsafe { MacosWebView::attach_to_parent(parent, &config) }.ok()?;
+            // SAFETY: caller guarantees parent is a valid view pointer on main thread.
+            let webview = unsafe { AppleWebView::attach_to_parent(parent, &config) }.ok()?;
 
             let boxed = Box::new(webview);
             Some(Box::into_raw(boxed) as *mut c_void)
@@ -82,7 +82,7 @@ mod macos_ffi {
     ///
     /// # Safety
     ///
-    /// - `parent` must be a valid `NSView*` pointer
+    /// - `parent` must be a valid `NSView*` pointer (on iOS a `UIView*`)
     /// - `url` must be a valid null-terminated UTF-8 C string
     /// - `background_color` must point to 4 bytes (RGBA) or be null
     /// - Must be called from the main thread
@@ -115,8 +115,8 @@ mod macos_ffi {
                 callback_context: std::ptr::null_mut(),
             };
 
-            // SAFETY: caller guarantees parent is a valid NSView pointer on main thread.
-            let webview = unsafe { MacosWebView::attach_to_parent(parent, &config) }.ok()?;
+            // SAFETY: caller guarantees parent is a valid view pointer on main thread.
+            let webview = unsafe { AppleWebView::attach_to_parent(parent, &config) }.ok()?;
 
             let boxed = Box::new(webview);
             Some(Box::into_raw(boxed) as *mut c_void)
@@ -144,7 +144,7 @@ mod macos_ffi {
 
         let _ = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: caller guarantees handle is valid.
-            let webview = unsafe { &*(handle as *const MacosWebView) };
+            let webview = unsafe { &*(handle as *const AppleWebView) };
             webview.set_frame(x, y, width, height);
         }));
     }
@@ -163,7 +163,7 @@ mod macos_ffi {
 
         let _ = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: caller guarantees handle is valid and won't be reused.
-            let webview = unsafe { Box::from_raw(handle as *mut MacosWebView) };
+            let webview = unsafe { Box::from_raw(handle as *mut AppleWebView) };
             // Dropping the WebView detaches it and releases the WKWebView.
             drop(webview);
         }));
@@ -189,7 +189,7 @@ mod macos_ffi {
 
         let _ = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: caller guarantees handle is valid.
-            let webview = unsafe { &*(handle as *const MacosWebView) };
+            let webview = unsafe { &*(handle as *const AppleWebView) };
             // SAFETY: caller guarantees script points to len bytes of valid UTF-8.
             let script_str = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(script, len)) };
             webview.evaluate_js(script_str);
@@ -243,8 +243,8 @@ mod macos_ffi {
                 callback_context,
             };
 
-            // SAFETY: caller guarantees parent is a valid NSView pointer on main thread.
-            let webview = unsafe { MacosWebView::attach_to_parent(parent, &config) }.ok()?;
+            // SAFETY: caller guarantees parent is a valid view pointer on main thread.
+            let webview = unsafe { AppleWebView::attach_to_parent(parent, &config) }.ok()?;
 
             let boxed = Box::new(webview);
             Some(Box::into_raw(boxed) as *mut c_void)
@@ -291,8 +291,8 @@ mod macos_ffi {
                 callback_context,
             };
 
-            // SAFETY: caller guarantees parent is a valid NSView pointer on main thread.
-            let webview = unsafe { MacosWebView::attach_to_parent(parent, &config) }.ok()?;
+            // SAFETY: caller guarantees parent is a valid view pointer on main thread.
+            let webview = unsafe { AppleWebView::attach_to_parent(parent, &config) }.ok()?;
 
             let boxed = Box::new(webview);
             Some(Box::into_raw(boxed) as *mut c_void)

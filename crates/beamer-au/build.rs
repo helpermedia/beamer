@@ -9,7 +9,8 @@ fn main() {
 
     // Build scripts run on the host, where `cfg` checks the host OS, so decide
     // by the compile target instead.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os != "macos" && target_os != "ios" {
         return;
     }
 

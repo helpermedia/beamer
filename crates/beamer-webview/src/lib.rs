@@ -60,8 +60,8 @@ pub use serde_json;
 ///
 /// Injected at document start before any page code runs. Uses var/function
 /// (no ES6) for maximum WebView compatibility.
-// Only the macOS WebView injects it so far.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Only the WebView of macOS and iOS injects it so far.
+#[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
 pub(crate) const BEAMER_RUNTIME_JS: &str = include_str!("beamer_runtime.js");
 
 /// Callback fired when JavaScript sends a message to native code.

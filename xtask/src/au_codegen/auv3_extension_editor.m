@@ -8,6 +8,7 @@
 @import Foundation;
 #include "BeamerAuBridge.h"
 #include "au_ipc_helpers.h"
+#include "au_view_types.h"
 
 @class {{WRAPPER_CLASS}};
 
@@ -39,6 +40,8 @@
 
 @interface {{EXTENSION_CLASS}} ()
 - (void)_ensureWebView;
+- (void)_editorDidLayout;
+- (void)_editorDidDisappear;
 - (void)_openSync;
 - (void)_sendInitDump;
 - (void)_startSyncTimer;
@@ -157,26 +160,61 @@ static void beamer_auv3_ext_on_loaded(void* context) {
 
 @implementation {{EXTENSION_CLASS}}
 
-- (instancetype)initWithNibName:(NSNibName)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
+- (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
     if (self) {
         beamer_au_ensure_factory_registered();
         beamer_au_get_editor_size(NULL, &_editorWidth, &_editorHeight);
-        self.preferredContentSize = NSMakeSize(_editorWidth, _editorHeight);
+        self.preferredContentSize = CGSizeMake(_editorWidth, _editorHeight);
     }
     return self;
 }
 
 - (void)loadView {
-    NSView* container = [[NSView alloc]
-        initWithFrame:NSMakeRect(0, 0, _editorWidth, _editorHeight)];
+    BeamerAuView* container = [[BeamerAuView alloc]
+        initWithFrame:CGRectMake(0, 0, _editorWidth, _editorHeight)];
     self.view = container;
-    self.preferredContentSize = NSMakeSize(_editorWidth, _editorHeight);
+    self.preferredContentSize = CGSizeMake(_editorWidth, _editorHeight);
 
     // Create the WebView early so content can load before the host
     // shows the window, matching the timing VST3 and AUv2 get.
     [self _ensureWebView];
 }
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+#if TARGET_OS_IPHONE
+    // The host gives the view its size: follow it.
+    self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+#else
+    // Keep frame-based layout; pin to top-left.
+    self.view.translatesAutoresizingMaskIntoConstraints = YES;
+    self.view.autoresizingMask = NSViewMaxXMargin | NSViewMinYMargin;
+#endif
+}
+
+// AppKit and UIKit name the next three differently. What they do is in
+// -_ensureWebView, -_editorDidLayout and -_editorDidDisappear.
+#if TARGET_OS_IPHONE
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+
+    // Recreate the WebView if it was destroyed on close.
+    [self _ensureWebView];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self _editorDidLayout];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [self _editorDidDisappear];
+}
+
+#else
 
 - (void)viewWillAppear {
     [super viewWillAppear];
@@ -185,12 +223,17 @@ static void beamer_auv3_ext_on_loaded(void* context) {
     [self _ensureWebView];
 }
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    // Keep frame-based layout; pin to top-left
-    self.view.translatesAutoresizingMaskIntoConstraints = YES;
-    self.view.autoresizingMask = NSViewMaxXMargin | NSViewMinYMargin;
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    [self _editorDidLayout];
 }
+
+- (void)viewDidDisappear {
+    [super viewDidDisappear];
+    [self _editorDidDisappear];
+}
+
+#endif
 
 - (void)_ensureWebView {
     if (_webviewHandle != NULL) {
@@ -260,8 +303,8 @@ static void beamer_auv3_ext_on_loaded(void* context) {
     beamer_au_ipc_send_frame(_sync, _webviewHandle);
 }
 
-- (void)viewDidLayout {
-    [super viewDidLayout];
+// The view was laid out: the WebView fills it.
+- (void)_editorDidLayout {
     if (_webviewHandle != NULL) {
         CGSize size = self.view.frame.size;
         beamer_webview_set_frame(_webviewHandle, 0, 0,
@@ -278,9 +321,8 @@ static void beamer_auv3_ext_on_loaded(void* context) {
     beamer_au_editor_sync_page_gone(_sync, &host);
 }
 
-- (void)viewDidDisappear {
-    [super viewDidDisappear];
-
+// The view left the screen: nothing runs for it until it shows again.
+- (void)_editorDidDisappear {
     [_syncTimer invalidate];
     _syncTimer = nil;
     [self _pageGone];
@@ -296,7 +338,7 @@ static void beamer_auv3_ext_on_loaded(void* context) {
 }
 
 - (void)dealloc {
-    // Safety net in case -viewDidDisappear was not called
+    // Safety net in case the view never disappeared.
     [_syncTimer invalidate];
     _syncTimer = nil;
     [self _pageGone];
