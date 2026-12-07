@@ -60,6 +60,8 @@ export function installRuntime(parameters: FakeParameter[], ready = true): FakeR
   const beamer: Beamer = {
     ready: Promise.resolve(),
     pluginFormat: "vst3",
+    isApp: false,
+    platform: "macos",
     middleC: "C3",
     parameters: {
       get: (id) => (known ? entry(id).value : 0),

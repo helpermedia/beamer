@@ -43,6 +43,8 @@ function install(options: { ready?: boolean; invoke?: () => Promise<unknown> } =
   const beamer: Beamer = {
     ready: Promise.resolve(),
     pluginFormat: "auv3",
+    isApp: false,
+    platform: "macos",
     middleC: "C3",
     parameters: {
       get: (id) => (infos[id] ? values[id] : 0),

@@ -1180,18 +1180,21 @@ typedef struct BeamerAuEditorSync* BeamerAuEditorSyncHandle;
 BeamerAuEditorSyncHandle _Nullable beamer_au_editor_sync_open(BeamerAuInstanceHandle _Nullable instance);
 
 /**
- * The script that hands a freshly loaded page its parameters and the
- * plugin format.
+ * The script that hands a freshly loaded page its parameters, the plugin
+ * format and whether it is the screen of the plugin's own app.
  *
  * Thread Safety: Main thread.
  *
  * @param sync          Handle from beamer_au_editor_sync_open, or NULL.
  * @param plugin_format "auv2" or "auv3".
+ * @param is_app        Whether the unit runs in the plugin's own app, with
+ *                      no host around it.
  * @return JavaScript to evaluate, or NULL on failure. Caller must free with
  *         beamer_au_free_string.
  */
 char* _Nullable beamer_au_editor_sync_init_script(BeamerAuEditorSyncHandle _Nullable sync,
-                                                  const char* _Nonnull plugin_format);
+                                                  const char* _Nonnull plugin_format,
+                                                  bool is_app);
 
 /**
  * The script of one frame: the parameters that changed since the last

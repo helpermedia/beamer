@@ -160,9 +160,11 @@ impl EditorSync {
 
     /// The script that hands a freshly loaded page its parameters, the
     /// values of the `State` fields, the name of the plugin format
-    /// (`"vst3"`, `"auv2"`, `"auv3"`) and the name of middle C (`"C3"` or
-    /// `"C4"`).
-    pub fn init_script(&mut self, plugin_format: &str) -> String {
+    /// (`"vst3"`, `"auv2"`, `"auv3"`), whether the page is the screen of
+    /// the plugin's own app (`is_app`, false inside a host), the system the
+    /// plugin was built for (`"macos"`, `"ios"`, `"windows"`) and the name
+    /// of middle C (`"C3"` or `"C4"`).
+    pub fn init_script(&mut self, plugin_format: &str, is_app: bool) -> String {
         // The page missed the values the senders sent before it loaded.
         if let Some(events) = &self.events {
             events.page_loaded();
@@ -170,6 +172,10 @@ impl EditorSync {
 
         let parameters = parameters_to_init_json(self.model.parameter_store());
         let format = json_string(plugin_format);
+        // The system this library was compiled for, in Rust's own words:
+        // "macos", "ios" or "windows" where there is a web view to send it
+        // to. Another system's name reaches no page.
+        let platform = json_string(std::env::consts::OS);
         let middle_c = json_string(self.middle_c.name());
 
         // Every field, whether or not it changed: the page knows nothing.
@@ -184,7 +190,8 @@ impl EditorSync {
 
         format!(
             "window.__BEAMER__._onInit({parameters},\
-             {{\"pluginFormat\":{format},\"middleC\":{middle_c},\"state\":{{{states}}}}})"
+             {{\"pluginFormat\":{format},\"isApp\":{is_app},\"platform\":{platform},\"middleC\":{middle_c},\
+             \"state\":{{{states}}}}})"
         )
     }
 
@@ -967,7 +974,7 @@ mod tests {
         assert_eq!(sync.frame_script(), None);
 
         // The page loaded: the value sent before goes out again.
-        sync.init_script("vst3");
+        sync.init_script("vst3", false);
         assert_eq!(
             sync.frame_script().as_deref(),
             Some("window.__BEAMER__._onValue(\"levels\",[0.5,0.25]);")
@@ -1011,9 +1018,27 @@ mod tests {
     #[test]
     fn test_init_script_names_the_plugin_format_and_middle_c() {
         let mut sync = EditorSync::open(Arc::new(NoParameters), no_dispatch(), None, None, MiddleC::C4);
+        // The tests run on the system they are built for.
+        let platform = std::env::consts::OS;
         assert_eq!(
-            sync.init_script("vst3"),
-            "window.__BEAMER__._onInit([],{\"pluginFormat\":\"vst3\",\"middleC\":\"C4\",\"state\":{}})"
+            sync.init_script("vst3", false),
+            format!(
+                "window.__BEAMER__._onInit([],{{\"pluginFormat\":\"vst3\",\"isApp\":false,\
+                 \"platform\":\"{platform}\",\"middleC\":\"C4\",\"state\":{{}}}})"
+            )
+        );
+    }
+
+    #[test]
+    fn test_init_script_says_when_the_page_is_the_plugins_own_app() {
+        let mut sync = EditorSync::open(Arc::new(NoParameters), no_dispatch(), None, None, MiddleC::C3);
+        let platform = std::env::consts::OS;
+        assert_eq!(
+            sync.init_script("auv3", true),
+            format!(
+                "window.__BEAMER__._onInit([],{{\"pluginFormat\":\"auv3\",\"isApp\":true,\
+                 \"platform\":\"{platform}\",\"middleC\":\"C3\",\"state\":{{}}}})"
+            )
         );
     }
 
@@ -1063,10 +1088,14 @@ mod tests {
         let (states, mut sync) = state_sync();
         states.name.set(String::from("say \"hi\""));
 
+        let platform = std::env::consts::OS;
         assert_eq!(
-            sync.init_script("auv3"),
-            "window.__BEAMER__._onInit([],{\"pluginFormat\":\"auv3\",\"middleC\":\"C3\",\
-             \"state\":{\"zoom\":0,\"layer/name\":\"say \\\"hi\\\"\"}})"
+            sync.init_script("auv3", false),
+            format!(
+                "window.__BEAMER__._onInit([],{{\"pluginFormat\":\"auv3\",\"isApp\":false,\
+                 \"platform\":\"{platform}\",\"middleC\":\"C3\",\
+                 \"state\":{{\"zoom\":0,\"layer/name\":\"say \\\"hi\\\"\"}}}})"
+            )
         );
         // The page has every value.
         assert_eq!(sync.frame_script(), None);
@@ -1075,7 +1104,7 @@ mod tests {
     #[test]
     fn test_changed_state_field_is_sent_once() {
         let (states, mut sync) = state_sync();
-        sync.init_script("vst3");
+        sync.init_script("vst3", false);
 
         states.zoom.set(150);
         assert_eq!(
@@ -1096,7 +1125,7 @@ mod tests {
     #[test]
     fn test_state_the_ui_set_is_answered_and_not_sent_again() {
         let (states, mut sync) = state_sync();
-        sync.init_script("vst3");
+        sync.init_script("vst3", false);
         let mut host = RecordingHost::default();
 
         assert_eq!(
@@ -1111,7 +1140,7 @@ mod tests {
     #[test]
     fn test_state_that_does_not_fit_is_corrected() {
         let (states, mut sync) = state_sync();
-        sync.init_script("vst3");
+        sync.init_script("vst3", false);
         states.zoom.set(120);
         sync.frame_script();
 
@@ -1127,7 +1156,7 @@ mod tests {
     #[test]
     fn test_state_set_by_another_thread_after_the_ui_reaches_the_ui() {
         let (states, mut sync) = state_sync();
-        sync.init_script("vst3");
+        sync.init_script("vst3", false);
 
         sync.state_script("zoom", &serde_json::json!(200), None);
         // A host thread sets the field before the next frame.
@@ -1145,7 +1174,7 @@ mod tests {
         sync.frame_script();
         states.zoom.set(5);
 
-        let init = sync.init_script("vst3");
+        let init = sync.init_script("vst3", false);
         assert!(init.contains("\"zoom\":5"));
         assert_eq!(sync.frame_script(), None);
     }

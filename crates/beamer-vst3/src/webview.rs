@@ -255,7 +255,8 @@ unsafe extern "C-unwind" fn on_loaded(context: *mut c_void) {
 
     // SAFETY: webview is non-null (checked above) and valid for the view lifetime.
     let webview = unsafe { &*ipc.webview };
-    webview.evaluate_js(&sync.init_script("vst3"));
+    // A VST3 always runs in a host.
+    webview.evaluate_js(&sync.init_script("vst3", false));
 }
 
 /// NSTimer callback for 60 Hz parameter sync.

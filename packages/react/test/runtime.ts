@@ -54,6 +54,8 @@ export function install(ready = true): void {
   const beamer: Beamer = {
     ready: Promise.resolve(),
     pluginFormat: "vst3",
+    isApp: false,
+    platform: "macos",
     middleC: "C3",
     parameters: {
       get: (id) => (known ? shown[id].value : 0),

@@ -123,6 +123,8 @@ interface BeamerValues {
 interface Beamer {
   readonly ready: Promise<void>;
   readonly pluginFormat: "vst3" | "auv2" | "auv3" | null;
+  readonly isApp: boolean | null;
+  readonly platform: "macos" | "ios" | "windows" | null;
   readonly middleC: "C3" | "C4" | null;
   readonly parameters: BeamerParameters;
   readonly state: BeamerState;
@@ -285,6 +287,22 @@ await __BEAMER__.ready;
 await __BEAMER__.ready;
 statusLine.textContent = __BEAMER__.pluginFormat; // "auv3"
 ```
+
+### The Plugin's Own App
+
+`__BEAMER__.isApp` is `true` when the page is the screen of the plugin's own app (see [The app on iOS](BUILDING.md#the-app-on-ios)) and `false` when the plugin runs in a host. The app runs the plugin through its AUv3 code, so `pluginFormat` is `"auv3"` in both. What differs is what is around the plugin: in its own app there is no host with a transport, a bypass or a mixer. With `app_audio_output = false` there is no audio output either. A tuner leaves out its mute switch there:
+
+```svelte
+{#if !runtime().isApp}
+  <Switch parameter={mute} />
+{/if}
+```
+
+On iOS a plugin always ships inside an app, but a host such as GarageBand loads it from that app's extension: there `isApp` is `false`. Like `pluginFormat`, it arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves.
+
+### Platform
+
+`__BEAMER__.platform` names the system the plugin was built for: `"macos"`, `"ios"` or `"windows"`. A web UI cannot always tell by itself, since an iPad's web view may present itself as a Mac. Use it for what differs by system, such as the modifier key a hint names. For the layout prefer the size of the window and CSS media queries (`pointer`, `hover`), which also hold in a host's window. It arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves.
 
 ### Middle C
 
@@ -644,7 +662,7 @@ Parameter sync is fully automatic. No plugin code is required. The same holds fo
 
 ### Init Dump
 
-Each time the WebView finishes loading the page (see [When the Page Loads Again](#when-the-page-loads-again)), the format wrapper injects the parameters (`parameters_to_init_json()`) via `evaluateJavaScript`, followed by an object that names the plugin format (see [Plugin Format](#plugin-format)) and carries the values of the `State` fields by path:
+Each time the WebView finishes loading the page (see [When the Page Loads Again](#when-the-page-loads-again)), the format wrapper injects the parameters (`parameters_to_init_json()`) via `evaluateJavaScript`, followed by an object that names the plugin format (see [Plugin Format](#plugin-format)), says whether the page is the plugin's own app and on which system it runs (see [The Plugin's Own App](#the-plugins-own-app) and [Platform](#platform)) and carries the values of the `State` fields by path:
 
 ```javascript
 window.__BEAMER__._onInit([
@@ -654,7 +672,8 @@ window.__BEAMER__._onInit([
   {"id":1,"stringId":"pan","name":"Pan","min":-1.0,"max":1.0,
    "defaultValue":0.5,"value":0.5,"plainValue":0.0,"displayText":"C",
    "format":"pan","units":"","steps":0,"stepSize":0.0,"valueTexts":[]}
-], {"pluginFormat":"vst3","middleC":"C3","state":{"pan_law":"constant_power"}})
+], {"pluginFormat":"vst3","isApp":false,"platform":"macos","middleC":"C3",
+    "state":{"pan_law":"constant_power"}})
 ```
 
 The example is shortened for readability: real numeric IDs are hashes of the string IDs and values carry full precision.

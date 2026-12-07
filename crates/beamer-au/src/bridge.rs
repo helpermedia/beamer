@@ -3332,6 +3332,7 @@ pub extern "C" fn beamer_au_editor_sync_open(
 pub extern "C" fn beamer_au_editor_sync_init_script(
     sync: *mut BeamerAuEditorSync,
     plugin_format: *const c_char,
+    is_app: bool,
 ) -> *mut c_char {
     if sync.is_null() || plugin_format.is_null() {
         return ptr::null_mut();
@@ -3344,7 +3345,7 @@ pub extern "C" fn beamer_au_editor_sync_init_script(
         // SAFETY: plugin_format validated non-null above. Caller guarantees a
         // null-terminated string.
         let format = unsafe { CStr::from_ptr(plugin_format) }.to_str().ok()?;
-        script_into_raw(sync.0.init_script(format))
+        script_into_raw(sync.0.init_script(format, is_app))
     }));
 
     result.ok().flatten().unwrap_or(ptr::null_mut())

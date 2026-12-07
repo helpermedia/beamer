@@ -86,6 +86,17 @@ export interface Beamer {
   readonly ready: Promise<void>;
   /** The plugin format the editor runs in, set before `ready` resolves. */
   readonly pluginFormat: "vst3" | "auv2" | "auv3" | null;
+  /**
+   * Whether the page is the screen of the plugin's own app, with no host
+   * around it. False in a host, set before `ready` resolves.
+   */
+  readonly isApp: boolean | null;
+  /**
+   * The system the plugin was built for, set before `ready` resolves. A
+   * page cannot always tell by itself: an iPad's web view may present
+   * itself as a Mac.
+   */
+  readonly platform: "macos" | "ios" | "windows" | null;
   /** The name of MIDI note 60 in the plugin's note names, set before `ready` resolves. */
   readonly middleC: "C3" | "C4" | null;
   readonly parameters: BeamerParameters;

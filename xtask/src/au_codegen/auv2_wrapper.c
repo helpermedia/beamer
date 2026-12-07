@@ -4156,7 +4156,8 @@ static void beamer_auv2_on_page_gone(void* context) {
 
 static void beamer_auv2_on_loaded(void* context) {
     {{COCOA_EDITOR_VIEW_CLASS}}* self = (__bridge {{COCOA_EDITOR_VIEW_CLASS}}*)context;
-    beamer_au_ipc_send_init_dump(self->_sync, self->_webviewHandle, "auv2");
+    // An AUv2 always runs in a host.
+    beamer_au_ipc_send_init_dump(self->_sync, self->_webviewHandle, "auv2", false);
 }
 
 @implementation {{COCOA_EDITOR_VIEW_CLASS}}

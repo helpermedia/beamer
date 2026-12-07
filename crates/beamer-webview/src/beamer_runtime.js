@@ -140,6 +140,14 @@
     // before `ready` resolves.
     pluginFormat: null,
 
+    // Whether the page is the screen of the plugin's own app, with no host
+    // around it. Set before `ready` resolves.
+    isApp: null,
+
+    // The system the plugin was built for: "macos", "ios" or "windows".
+    // Set before `ready` resolves.
+    platform: null,
+
     // The name of MIDI note 60 in the plugin's note names: "C3" or "C4"
     // (`middle_c` in Config.toml). Set before `ready` resolves.
     middleC: null,
@@ -289,6 +297,12 @@
     _onInit: function(parameters, info) {
       if (info && info.pluginFormat) {
         window.__BEAMER__.pluginFormat = info.pluginFormat;
+      }
+      if (info && typeof info.isApp === "boolean") {
+        window.__BEAMER__.isApp = info.isApp;
+      }
+      if (info && info.platform) {
+        window.__BEAMER__.platform = info.platform;
       }
       if (info && info.middleC) {
         window.__BEAMER__.middleC = info.middleC;

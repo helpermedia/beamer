@@ -36,14 +36,16 @@ static void beamer_au_ipc_handle_message(
 /// Send the parameter init dump to the WebView.
 ///
 /// Called when the WebView finishes loading, with the plugin format the
-/// editor runs in ("auv2" or "auv3").
+/// editor runs in ("auv2" or "auv3") and whether the unit runs in the
+/// plugin's own app, with no host around it.
 static void beamer_au_ipc_send_init_dump(
     BeamerAuEditorSyncHandle sync,
     void* webviewHandle,
-    const char* pluginFormat
+    const char* pluginFormat,
+    bool isApp
 ) {
     if (!sync || !webviewHandle) return;
-    beamer_au_ipc_eval_script(webviewHandle, beamer_au_editor_sync_init_script(sync, pluginFormat));
+    beamer_au_ipc_eval_script(webviewHandle, beamer_au_editor_sync_init_script(sync, pluginFormat, isApp));
 }
 
 /// Send one frame to the WebView: the parameters that changed and the

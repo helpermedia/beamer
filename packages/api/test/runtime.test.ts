@@ -10,6 +10,9 @@ const RUNTIME = readFileSync(
 );
 
 interface Runtime {
+  pluginFormat: string | null;
+  isApp: boolean | null;
+  platform: string | null;
   parameters: {
     get(id: string): number;
     set(id: string, value: number): void;
@@ -51,6 +54,22 @@ function answerParameter(message: Record<string, unknown>, value = message.value
 function answerState(message: Record<string, unknown>, value = message.value) {
   beamer._onState({ [String(message.id)]: value }, message.seq as number);
 }
+
+test("the first message says where the page runs", () => {
+  // The message of `beforeEach` named the format and no app.
+  expect(beamer.pluginFormat).toBe("auv2");
+  expect(beamer.isApp).toBeNull();
+  expect(beamer.platform).toBeNull();
+
+  beamer._onInit([], { pluginFormat: "auv3", isApp: true, platform: "ios", middleC: "C3", state: {} });
+  expect(beamer.pluginFormat).toBe("auv3");
+  expect(beamer.isApp).toBe(true);
+  expect(beamer.platform).toBe("ios");
+
+  // In a host it is false, not unknown.
+  beamer._onInit([], { pluginFormat: "auv3", isApp: false, middleC: "C3", state: {} });
+  expect(beamer.isApp).toBe(false);
+});
 
 test("every set carries a number that grows", () => {
   beamer.parameters.set("gain", 0.6);

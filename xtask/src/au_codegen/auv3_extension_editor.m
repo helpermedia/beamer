@@ -282,7 +282,9 @@ static void beamer_auv3_ext_on_loaded(void* context) {
     if (!_webviewHandle || !_wrapper) return;
 
     [self _openSync];
-    beamer_au_ipc_send_init_dump(_sync, _webviewHandle, "auv3");
+    // The extension always runs for a host, also when that host is the
+    // plugin's own app checking its extension.
+    beamer_au_ipc_send_init_dump(_sync, _webviewHandle, "auv3", false);
 }
 
 - (void)_startSyncTimer {

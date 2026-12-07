@@ -830,9 +830,23 @@ static void beamer_auv3_on_page_gone(void* context) {
     [self _pageGone];
 }
 
+// Whether the unit runs in the plugin's own app, with no host around it.
+static bool beamer_auv3_is_app(void) {
+#if TARGET_OS_IPHONE
+    // On iOS a host never loads a unit into its own process: it runs in
+    // the plugin's extension. A unit in any other process was created by
+    // the plugin's own app.
+    return ![NSBundle.mainBundle.bundlePath.pathExtension isEqualToString:@"appex"];
+#else
+    // On the Mac a plugin has no app of its own. A unit outside the
+    // extension was loaded by a host into its own process.
+    return false;
+#endif
+}
+
 static void beamer_auv3_on_loaded(void* context) {
     {{WRAPPER_CLASS}}* self = (__bridge {{WRAPPER_CLASS}}*)context;
-    beamer_au_ipc_send_init_dump(self->_sync, self->_webviewHandle, "auv3");
+    beamer_au_ipc_send_init_dump(self->_sync, self->_webviewHandle, "auv3", beamer_auv3_is_app());
 }
 
 - (void)dealloc {
@@ -1861,8 +1875,8 @@ static void beamer_auv3_on_loaded(void* context) {
     // has opened the unit, so code in init must not rely on this answer.
 #if TARGET_OS_IPHONE
     // iOS has no such flag. A host never loads the unit into its own
-    // process there. Only the plugin's own app does, which is no extension.
-    return [NSBundle.mainBundle.bundlePath.pathExtension isEqualToString:@"appex"];
+    // process there. Only the plugin's own app does.
+    return !beamer_auv3_is_app();
 #else
     return !self.isLoadedInProcess;
 #endif
