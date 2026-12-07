@@ -36,6 +36,15 @@ html {
   font-size: min(100vw / 32.5, 100vh / 22.5);
 }
 
+/* A tall window, such as a phone held upright, gets the upright layout:
+   402 pixels wide at a rem of 16 px, as high as the window. App.svelte
+   chooses the layout by the same query. */
+@media (max-aspect-ratio: 5/8) {
+  html {
+    font-size: calc(100vw / 25.125);
+  }
+}
+
 html,
 body,
 #root {

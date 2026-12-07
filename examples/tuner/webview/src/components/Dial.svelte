@@ -25,7 +25,8 @@
   // A double click types a value, so only a click with a modifier resets.
   const TYPING_RESETS: ResetGesture[] = ["ctrl-click", "alt-click"];
 
-  let { parameter }: { parameter: Parameter } = $props();
+  // `large` is the size for the upright layout, where a finger turns it.
+  let { parameter, large = false }: { parameter: Parameter; large?: boolean } = $props();
 
   let field: HTMLInputElement | null = $state(null);
   const typeValue = () => {
@@ -51,7 +52,7 @@
   const TRACK = ringPath(1);
 </script>
 
-<div class="flex items-center gap-3">
+<div class="flex items-center {large ? 'gap-3.5' : 'gap-3'}">
   <DialControl
     {parameter}
     arcStart={ARC_START}
@@ -59,7 +60,7 @@
     reset={TYPING_RESETS}
     ondblclick={typeValue}
     aria-label={name}
-    class="group size-11 outline-none"
+    class="group outline-none {large ? 'size-13' : 'size-11'}"
   >
     {#snippet children({ value, angle })}
       {@const pointer = [...pointAt(angle, 7), ...pointAt(angle, 14)]}
@@ -79,7 +80,7 @@
     {/snippet}
   </DialControl>
   <div class="flex flex-col items-start">
-    <span class="text-xs text-neutral-400">{name}</span>
-    <TextField {parameter} bind:ref={field} />
+    <span class="text-neutral-400 {large ? 'text-[0.8125rem]' : 'text-xs'}">{name}</span>
+    <TextField {parameter} {large} bind:ref={field} />
   </div>
 </div>
