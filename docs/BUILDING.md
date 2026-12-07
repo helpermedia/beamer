@@ -260,6 +260,18 @@ BeamerGain.app/
     └── Resources/
 ```
 
+The app on iOS (`--ios-simulator`), in `target/<profile>/ios-simulator/`. An iOS bundle is flat, without `Contents`:
+
+```
+BeamerTuner.app/
+├── Info.plist
+├── BeamerTuner                   (the app)
+├── Frameworks/
+│   └── BeamerTunerAU.framework/  (the plugin's Rust library)
+└── PlugIns/
+    └── BeamerTuner.appex/        (the Audio Unit extension for hosts)
+```
+
 VST3:
 
 ```
@@ -282,6 +294,7 @@ earlier install:
 | AUv2 | `~/Library/Audio/Plug-Ins/Components/` |
 | AUv3 | `~/Applications/` |
 | VST3 | `~/Library/Audio/Plug-Ins/VST3/` |
+| The app on iOS | The simulator that is running |
 
 After installing an Audio Unit, xtask stops the system's Audio Unit
 registry (`AudioComponentRegistrar`), which then restarts and picks up the

@@ -2511,7 +2511,7 @@ Both formats share the same core traits (`Model`, `Processor`, `Parameters`), so
 
 ### Audio Unit
 
-Audio Units are supported on macOS through the `beamer-au` crate, as AUv2 (`.component`) and AUv3 (`.appex`).
+Audio Units are supported through the `beamer-au` crate: on macOS as AUv2 (`.component`) and AUv3 (`.appex`), on iOS as AUv3 inside the plugin's own app (see [The app on iOS](BUILDING.md#the-app-on-ios)).
 
 #### AU Component Types
 

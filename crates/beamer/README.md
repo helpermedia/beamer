@@ -2,7 +2,7 @@
 
 Beamer is a Rust framework for building Audio Unit (AU) and VST audio plugins.
 
-Named after the beams connecting notes in sheet music and from Dutch where "beamer" means projector. Beamer projects your DSP logic onto AU (macOS) and VST3 (macOS; Windows planned) through modern web UI from a single codebase.
+Named after the beams connecting notes in sheet music and from Dutch where "beamer" means projector. Beamer projects your DSP logic onto AU (macOS and iOS) and VST3 (macOS; Windows planned) through modern web UI from a single codebase.
 
 **Beamer is pre-1.0** and under active development. Expect breaking changes between minor versions.
 
@@ -18,7 +18,7 @@ Named after the beams connecting notes in sheet music and from Dutch where "beam
 | Feature | Description |
 |---------|-------------|
 | `derive` (default) | The attribute and derive macros |
-| `au` | AU export (macOS) |
+| `au` | AU export (macOS and iOS) |
 | `vst3` | VST3 export |
 | `allocation-check` | Debug builds check that `process()` neither allocates nor frees memory; not for a plugin with its own global allocator |
 | `diagnostics` | Writes what the host does to the system log, for test builds |
@@ -46,7 +46,8 @@ vst3 = ["beamer/vst3"]
 
 ## Features
 
-- **Multi-format** - AU (macOS) and VST3 (macOS; Windows planned)
+- **Multi-format** - AU (macOS and iOS) and VST3 (macOS; Windows planned)
+- **The plugin as an iOS app** - The plugin's editor as the app's screen, an effect between the microphone and the output, with its AUv3 inside for hosts (simulator builds so far)
 - **Declarative parameters** - `#[beamer::model]` with attributes for units, smoothing and more
 - **Type-safe initialization** - `prepare()` lifecycle eliminates placeholder values and sample-rate bugs
 - **Format-agnostic core** - Plugin logic is independent of format specifics
@@ -57,7 +58,7 @@ vst3 = ["beamer/vst3"]
 - **State persistence** - Automatic preset/state save and restore, also for data beyond parameters
 - **Factory presets in code** - `Model::PRESETS` of typed `Preset::new(name, |m| ...)` closures, checked by the compiler
 - **Sample-accurate automation** - Opt in with `sample_accurate_automation = true` in Config.toml
-- **WebView editor** - Web-based plugin editors with WKWebView, bidirectional IPC, realtime-safe data from the audio thread (meters, streams) and packages for React and Svelte web UIs (macOS)
+- **WebView editor** - Web-based plugin editors with WKWebView, bidirectional IPC, realtime-safe data from the audio thread (meters, streams) and packages for React and Svelte web UIs (macOS and iOS)
 
 ## Getting Started
 

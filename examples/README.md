@@ -29,6 +29,12 @@ cargo xtask bundle <example> --vst3 --release --install
 cargo xtask bundle <example> --auv2 --vst3 --release    # Multiple formats at once
 ```
 
+The tuner also builds as an iOS app of its own, for the simulator (see [The app on iOS](../docs/BUILDING.md#the-app-on-ios)):
+
+```bash
+cargo xtask bundle tuner --ios-simulator --install
+```
+
 See [docs/BUILDING.md](../docs/BUILDING.md) for prerequisites, all options and testing.
 
 The examples turn on the `allocation-check` feature: a debug build logs any memory that `process()` allocates or frees (see [Allocation Check](../docs/REFERENCE.md#allocation-check)). The gain example has a test of it.
@@ -198,7 +204,11 @@ Chromatic tuner from A0 to C8 with an editor in Svelte: a needle on an arc, a st
 
 <p><img src="../docs/screenshots/tuner.png" alt="The editor of Tuner" width="520"></p>
 
-A bar with the plugin's name and the Beamer logo, then the display: a needle on an arc from −50 to +50 cents, the nearest note under it with its octave (A4 is 440 Hz, `middle_c = "C4"`), the frequency and the cents beside the note. Under them a strobe band whose stripes drift right when sharp, left when flat and stand still in tune, then the input level. Within 2 cents the needle, the note and the stripes turn blue. When the note stops the last one stays dimmed for 1.5 seconds, then the display rests and names the reference. Below the display a dial for the reference with its value to type (the arrow keys move it 0.1 Hz) and the mute switch. The editor scales with its window and has the look of the Beamer brand. Built with Svelte, Vite and Tailwind.
+A bar with the plugin's name and the Beamer logo, then the display: a needle on an arc from −50 to +50 cents, the nearest note under it with its octave (A4 is 440 Hz, `middle_c = "C4"`), the frequency and the cents beside the note. Under them a strobe band whose stripes drift right when sharp, left when flat and stand still in tune, then the input level. Within 2 cents the needle, the note and the stripes turn blue. When the note stops the last one stays dimmed for 1.5 seconds, then the display rests and names the reference. Below the display a dial for the reference with its value to type (the arrow keys move it 0.1 Hz) and the mute switch. The editor scales with its window and has the look of the Beamer brand. A tall window, such as a phone held upright, gets an upright layout: the display fills the window, with a larger note and the cents under it. A strip below holds a larger dial for a finger. Built with Svelte, Vite and Tailwind.
+
+**As an iOS app:** the editor is the app's screen and the microphone its input. The tuner's `Config.toml` sets the three settings of the app: the reason it asks for the microphone (`app_microphone_usage`), no audio output since it only listens (`app_audio_output = false`) and a screen that stays on while a player looks at it between notes (`app_keeps_screen_on = true`). With no output there is nothing to mute, so the editor leaves out the mute switch in its own app (`__BEAMER__.isApp`). A host on iOS loads the tuner from the app's extension, with the switch.
+
+<p><img src="../docs/screenshots/tuner-upright.png" alt="Tuner as an iOS app, held upright" width="260"></p>
 
 **Demonstrates:**
 - Analysis on the audio thread: a pitch detector (the McLeod Pitch Method on a decimated copy of the input, then measured at the full rate), at most one analysis per block whatever its size, about 0.1 to 0.2 ms from 22.05 to 384 kHz, every buffer made in `prepare()`, so `process()` allocates nothing (the allocation check covers it)
@@ -208,6 +218,8 @@ A bar with the plugin's name and the Beamer logo, then the display: a needle on 
 - A parameter with a step (`step = 0.1`): every value snaps to it and shows its decimals ("442.5 Hz"), while hosts see it as continuous, as `kind = "hz"` maps by log. The dial's arrow keys move it one step at a time, which the plugin works out (`_beamer/parameterStepToNormalized`)
 - A mute that ramps over 10 ms (a standalone `Smoother`), so switching it never clicks
 - `subcategories = ["tools"]` and `middle_c = "C4"` in `Config.toml`
+- A layout chosen by the window's shape, `max-aspect-ratio: 5/8` in CSS and Svelte's `MediaQuery` in the markup, so a tall window in a host gets the upright layout too. Both layouts draw the display from one description of where its parts are
+- The plugin's own app on iOS: the three `app_` settings and a web UI that asks `isApp` what is around it
 - `Model::LAYOUTS` with a stereo and a mono layout: the detector hears the mean of the channels
 - Tests of the detector from A0 to C8 at 22.05 to 384 kHz (within 0.1 cent for sines), against noise and samples that are no number, of the plugin (block sizes, the mute, the editor) and of the page's tuning logic with bun
 - The packages for web UIs: `beamer-svelte`'s `Dial` and `Switch` for the reference and the mute, its text field for the typed reference, `beamer-controls` for the falling input level, used from the bun workspace

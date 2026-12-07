@@ -21,14 +21,15 @@ A Rust framework for building audio plugins (Audio Unit and VST3) with WebView-b
 - **WebView for UI**: Leverage modern web technologies (React, Svelte, Vue, etc.)
 - **Multi-format**: Audio Unit and VST3 support from a single codebase
 - **Lightweight**: Use OS-native WebViews, no bundled browser engine
-- **Cross-platform**: macOS today (Apple Silicon and Intel, tested on Apple Silicon); Windows planned (the architecture is platform-agnostic, but the WebView backend is macOS-only so far)
+- **Cross-platform**: macOS and iOS today (macOS on Apple Silicon and Intel, tested on Apple Silicon; iOS and iPadOS 17.0 and later, tested in the simulator); Windows planned (the architecture is platform-agnostic, but the WebView backend covers macOS and iOS only so far)
 
 ### Goals
 
-- Audio Unit support (macOS, AUv2 and AUv3) ✅
+- Audio Unit support (AUv2 and AUv3 on macOS, AUv3 on iOS, simulator builds so far) ✅
+- The plugin as an app of its own on iOS, around its AUv3 (simulator builds so far) ✅
 - VST3 plugin support (VST3 3.8, MIT licensed) ✅
 - WebView editor using OS-native engines
-- Cross-platform: macOS and Windows
+- Cross-platform: macOS, iOS and Windows
 - Tauri-inspired IPC (invoke/emit pattern)
 - Optional parameter binding helpers
 - Developer-friendly: hot reload in dev mode
@@ -45,7 +46,7 @@ The AU wrapper uses a **hybrid architecture**: native Objective-C for Apple runt
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                     DAW Host (macOS)                             │
+│                   DAW Host (macOS, iOS)                          │
 ├──────────────────────────────────────────────────────────────────┤
 │   AUv2 API (.component)         │     AUv3 API (.appex)          │
 │   AudioComponentPlugInInterface │     AUAudioUnit subclass       │
@@ -58,7 +59,7 @@ The AU wrapper uses a **hybrid architecture**: native Objective-C for Apple runt
 │   │  (AUv2/v3)   │   C-ABI      │         │                  │   │
 │   │              │   calls      │         └────────┬─────────┘   │
 │   └──────┬───────┘              │                  │             │
-│          │                      │                  │ NSView      │
+│          │                      │                  │ NS/UIView   │
 │          │ beamer_au_render()   │         ┌────────▼─────────┐   │
 │   ┌──────▼───────┐              │         │                  │   │
 │   │ bridge.rs    │              │         │  WebView Window  │   │
@@ -153,7 +154,7 @@ beamer/
 │   ├── beamer-core/         # Plugin traits, MIDI types, buffers
 │   ├── beamer-macros/       # Proc macros (#[beamer::export], #[beamer::model], #[beamer::group], #[beamer::handler], #[derive(EnumParameter)], #[derive(TypeScript)])
 │   ├── beamer-utils/        # Shared utilities (zero deps)
-│   ├── beamer-au/           # Audio Unit wrapper implementation (macOS)
+│   ├── beamer-au/           # Audio Unit wrapper implementation (macOS, iOS)
 │   ├── beamer-vst3/         # VST3 wrapper implementation
 │   └── beamer-webview/      # Web UI protocol, WebView per platform
 ├── examples/
@@ -177,9 +178,9 @@ beamer/
 | `beamer-core` | Platform-agnostic traits (`Model`, `Processor`, `Saved`), buffer types, MIDI types, `Config` |
 | `beamer-macros` | Attribute macros: `#[beamer::model]`, `#[beamer::group]`, `#[beamer::handler]` and `#[beamer::export]` (reads Config.toml). Derive macros: `#[derive(EnumParameter)]` and `#[derive(TypeScript)]` |
 | `beamer-utils` | Internal utilities shared between crates (zero external deps) |
-| `beamer-au` | Audio Unit (AUv2 and AUv3) integration via hybrid ObjC/Rust architecture, C-ABI bridge (macOS only) |
+| `beamer-au` | Audio Unit integration via hybrid ObjC/Rust architecture, C-ABI bridge (AUv2 on macOS, AUv3 on macOS and iOS) |
 | `beamer-vst3` | VST3 SDK integration, COM interfaces, host communication |
-| `beamer-webview` | The web UI: both ends of its protocol with the plugin (the `window.__BEAMER__` runtime, the event queue, the editor sync, `WebViewHandler`) and platform-native WebView embedding |
+| `beamer-webview` | The web UI: both ends of its protocol with the plugin (the `window.__BEAMER__` runtime, the event queue, the editor sync, `WebViewHandler`) and platform-native WebView embedding: WKWebView on macOS and iOS, its shared code in `platform/apple*.rs`, what differs in `macos_view.rs` (AppKit) and `ios_view.rs` (UIKit) |
 
 ---
 
@@ -360,7 +361,7 @@ Plugins with a `webview/` directory embed their web UI at compile time: the `#[b
 
 The web assets (HTML, CSS, JS) are served at runtime through a custom URL scheme (`beamer://`) rather than a local HTTP server.
 
-`beamer-webview` uses platform APIs directly (`objc2` + `objc2-web-kit` for WKWebView) rather than a wrapper like `wry`. Audio plugin hosts provide their own parent views (`NSView`, `HWND`) that the WebView must attach to. The AU wrapper needs a C-ABI bridge for its generated ObjC code. A high-level wrapper would add indirection without solving either problem.
+`beamer-webview` uses platform APIs directly (`objc2` + `objc2-web-kit` for WKWebView) rather than a wrapper like `wry`. `objc2-web-kit` declares `WKWebView` for macOS only, so `ios_view.rs` declares the few methods the editor calls on iOS. Audio plugin hosts provide their own parent views (`NSView` on macOS, `UIView` on iOS, `HWND` on Windows) that the WebView must attach to. The AU wrapper needs a C-ABI bridge for its generated ObjC code. A high-level wrapper would add indirection without solving either problem.
 
 ---
 
@@ -430,6 +431,13 @@ While both formats share the same `beamer-core` abstractions, they differ signif
 - Aux inputs are pulled through the pull block into memory of the wrapper's own, one buffer per host channel
 - Host threads and the render: the render holds a read lock on the render block, so allocating and deallocating wait for a running render. The AUv2 shim takes MIDI and parameter events through lock-free rings, gives the render thread its own copy of the host callbacks and refuses element count and maximum frame changes while initialized. The AUv3 hands the host's blocks to the render and keeps replaced ones alive until deallocation
 
+**The plugin's own app on iOS**: On iOS an Audio Unit ships inside an app. xtask builds that app around the plugin ([xtask/src/ios.rs](xtask/src/ios.rs), with the Objective-C sources in [xtask/src/ios_app/](xtask/src/ios_app/)): the plugin's framework, the AUv3 extension for hosts and an app that is the plugin as a product of its own.
+- The app registers the AUv3 wrapper class in its own process (`registerSubclass` with the highest version, so it wins over the app's own extension) and creates the unit through `AVAudioUnit` in an `AVAudioEngine`: an effect between the microphone and the output, an instrument or a generator on the output alone
+- Its screen is the editor of the unit's `requestViewController`, laid out inside the safe area
+- So the parameters, the state, the editor sync and the render path are the wrapper's, as a host gets them from the extension
+- It saves the unit's `fullState` when it leaves the screen and reads it at launch
+- The wrapper tells the app from the extension by its main bundle (an `.appex` or not), for the user presets and for `isApp` in the web UI
+
 ### VST3 Implementation
 
 **Architecture**: COM-based (Component Object Model)
@@ -463,7 +471,7 @@ While both formats share the same `beamer-core` abstractions, they differ signif
 
 | Feature | Audio Unit | VST3 |
 |---------|------------|------|
-| **Platform** | macOS only | macOS; Windows planned (UI backend macOS-only so far) |
+| **Platform** | AUv2 on macOS, AUv3 on macOS and iOS | macOS; Windows planned (no WebView backend there yet) |
 | **API Style** | Hybrid ObjC/Rust via C-ABI | COM (C++ style) |
 | **Language** | ObjC + Rust | Rust + vst3 crate |
 | **MIDI Format** | MIDI 1.0 and 2.0 (legacy events and UMP event lists) | VST3 Event union |

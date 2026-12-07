@@ -1,8 +1,8 @@
 # beamer-au
 
-Audio Unit implementation for the Beamer framework (macOS only).
+Audio Unit implementation for the Beamer framework (macOS and iOS).
 
-This crate provides **both AUv2 and AUv3** support through a shared C-ABI bridge. A native Objective-C layer handles Apple runtime compatibility, while all DSP and plugin logic remains in Rust.
+This crate provides **both AUv2 and AUv3** support (AUv3 only on iOS) through a shared C-ABI bridge. A native Objective-C layer handles Apple runtime compatibility, while all DSP and plugin logic remains in Rust.
 
 ## Features
 
@@ -19,8 +19,8 @@ This crate provides **both AUv2 and AUv3** support through a shared C-ABI bridge
 
 ## Platform Requirements
 
-- **macOS 14.0+**
-- **Apple Silicon and Intel** supported
+- **macOS 14.0+**, Apple Silicon and Intel: AUv2 and AUv3
+- **iOS and iPadOS 17.0+**: AUv3, in hosts and in the plugin's own app (built for the simulator so far)
 
 ## Usage
 
@@ -28,7 +28,7 @@ This crate provides **both AUv2 and AUv3** support through a shared C-ABI bridge
 
 Use `beamer-au` directly only if you're:
 - Implementing a custom Audio Unit wrapper
-- Building macOS-specific tooling
+- Building tooling specific to Audio Units
 
 ## Documentation
 

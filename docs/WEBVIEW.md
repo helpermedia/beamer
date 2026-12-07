@@ -2,7 +2,7 @@
 
 Beamer provides a platform-native WebView layer for building plugin editors with standard web technologies (HTML, CSS, JavaScript). The system is designed around a clear separation: the `beamer-webview` crate holds both ends of the protocol between the plugin and its web UI, keeps each open editor in step and embeds the platform-specific WebView, while the format wrappers (AU and VST3) use it to present the editor and tell the host what the web UI edits.
 
-Two words in this document mean different things. The **editor** is the plugin's own view, which a host opens and closes in a window of its own; it is never the generic parameter view a host builds for a plugin without one. The **web UI** is the page in it and its code, the files in `webview/`. Every editor of a Beamer plugin shows a web UI.
+Two words in this document mean different things. The **editor** is the plugin's own view, which a host opens and closes in a window of its own (on iOS it is also the screen of the plugin's own app); it is never the generic parameter view a host builds for a plugin without one. The **web UI** is the page in it and its code, the files in `webview/`. Every editor of a Beamer plugin shows a web UI.
 
 Building and bundling plugins with a web UI is covered in [BUILDING.md](BUILDING.md).
 
@@ -29,7 +29,7 @@ Building and bundling plugins with a web UI is covered in [BUILDING.md](BUILDING
 │  - Both ends of the protocol: beamer_runtime.js (the            │
 │    window.__BEAMER__ runtime), WebViewDispatch, EditorSync,     │
 │    the event queue and its senders, the editor's notes          │
-│  - WKWebView on macOS, WebView2 stub on Windows                 │
+│  - WKWebView on macOS and iOS, WebView2 stub on Windows         │
 │  - Custom URL scheme handler (beamer://localhost/...)           │
 │  - Message handler (WKScriptMessageHandler)                     │
 └─────────────────────────────────────────────────────────────────┘
@@ -302,7 +302,7 @@ On iOS a plugin always ships inside an app, but a host such as GarageBand loads 
 
 ### Platform
 
-`__BEAMER__.platform` names the system the plugin was built for: `"macos"`, `"ios"` or `"windows"`. A web UI cannot always tell by itself, since an iPad's web view may present itself as a Mac. Use it for what differs by system, such as the modifier key a hint names. For the layout prefer the size of the window and CSS media queries (`pointer`, `hover`), which also hold in a host's window. It arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves.
+`__BEAMER__.platform` names the system the plugin was built for: `"macos"`, `"ios"` or `"windows"`. A web UI cannot always tell by itself, since an iPad's webview may present itself as a Mac. Use it for what differs by system, such as the modifier key a hint names. For the layout prefer the size of the window and CSS media queries (`pointer`, `hover`), which also hold in a host's window. It arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves.
 
 ### Middle C
 
@@ -795,7 +795,7 @@ Each control is a function that takes an element of your own markup and a parame
   - A slider moves along its `orientation`, upright by default. A press on the track brings the thumb to the pointer and a press on the thumb grabs it; the thumb then follows the pointer, ten times finer with Shift. `thumbLength` (a part of the element's length, below 1) keeps the pointer on the spot of the thumb it pressed; `thumbPosition(value, thumbLength)` says where to draw the thumb so the drawing and the drag agree. `orientation` is the direction on screen.
   - The wheel by distance, capped per event so that a mouse notch moves about as far in every browser engine, corrected for natural scrolling. A scroll is one gesture until the wheel rests.
   - Arrow keys, Page Up and Page Down, Home and End once the element has focus; a discrete parameter moves one choice per key.
-  - Reset by a double click, a click with Command held (Control outside macOS) or a click with Option held (Alt outside macOS), all three by default. `reset` picks which; a page that types a value on a double click leaves that one out. On macOS a click with Control held is a right click and never resets.
+  - Reset by a double click, a click with Command held (Control outside macOS and iOS) or a click with Option held (Alt outside macOS and iOS), all three by default. `reset` picks which; a page that types a value on a double click leaves that one out. On macOS a click with Control held is a right click and never resets.
 - `attachSwitch(button, parameter)` for an on and off parameter: `role="switch"` and `aria-checked`, each click one undo step.
 - `attachRadioGroup(container, parameter)` for an enum: a radio group of the container's children, one radio per choice in order, `aria-checked` on the one the parameter is at, arrow keys that check the next or previous choice, one tab stop.
 - `attachSelect(container, target, options)` for an enum as a dropdown: the container's first child is the button and its second the list, whose children are the options in order, each with any markup such as an icon. The button gets `role="combobox"`, the list `role="listbox"` and the options `role="option"`, with `aria-selected` on the one the parameter is at. The list is a popover in the browser's top layer, so no panel clips it: the control places it under the button, or above it when it does not fit below and there is more room above. It follows the button when the page scrolls. Its look is yours. The arrow keys, Enter or Space open it, typed characters find an option, Enter, Space, Tab or a click choose as one undo step and Escape or a press outside close it. The focus stays on the button. `target` is the parameter or, for a choice that is no parameter (an entry of a `State` field), a `SelectedIndex`: `get` and `subscribe` for the index of the selected option and `set` for the one the user chose.
@@ -890,16 +890,80 @@ The objects of `beamer-api` and `fallingLevels` follow Svelte's store contract, 
 
 ## Web Features
 
-On macOS the page runs in the WebKit of the system, not in the one of the installed Safari. Safari updates bring a newer WebKit for Safari alone: a WKWebView keeps the one its macOS version came with. The oldest macOS a bundle runs on is 14.0, so a web UI can count on what Safari 17.0 has and on nothing newer:
+The web UI runs in the WebKit of the system. On macOS that is not the one of the installed Safari: Safari updates bring a newer WebKit for Safari alone and a WKWebView keeps the one its macOS version came with. On iOS both change only with the system. The oldest systems a plugin runs on are macOS 14.0 and iOS 17.0, which have the same WebKit, so a web UI can count on what Safari 17.0 has and on nothing newer:
 
 | A web UI can use | Not yet on every supported system |
 |------------------|-----------------------------------|
-| The Popover API, `<dialog>`, `inert` | A nested element selector without `&` (macOS 14.2) |
-| `:has()`, `:focus-visible`, size container queries | CSS anchor positioning (macOS 26) |
-| CSS nesting with `&` before an element selector | The customizable `<select>` with `appearance: base-select` (macOS 27) |
+| The Popover API, `<dialog>`, `inert` | A nested element selector without `&` (macOS 14.2, iOS 17.2) |
+| `:has()`, `:focus-visible`, size container queries | CSS anchor positioning (macOS 26, iOS 26) |
+| CSS nesting with `&` before an element selector | The customizable `<select>` with `appearance: base-select` (macOS 27, iOS 27) |
 | `ResizeObserver`, the `resolution` media feature | |
 
 Set the browser target of your build tool no newer than Safari 17.0. On a Mac, Safari can be ahead of the webview of the same machine, so check a new feature in the editor itself, with the developer tools of a debug build (see [Development Server](#development-server)).
+
+## On iOS
+
+On iOS a plugin's editor shows the same web UI as on the Mac, in a host that loads the plugin's AUv3 or as the screen of the plugin's own app (see [The app on iOS](BUILDING.md#the-app-on-ios)). What changes is the window around it and the input: a finger instead of a mouse and keys. A web UI can ask where it runs with `__BEAMER__.isApp` and `__BEAMER__.platform` (see [The Plugin's Own App](#the-plugins-own-app) and [Platform](#platform)).
+
+### Size and Safe Area
+
+`editor_size` is the size the editor asks for. On iOS a host chooses the size of the editor's view itself and the plugin's own app gives it the screen. The webview fills the view in both, as when a host on the Mac resizes the editor (see [Configuration](#configuration)), so a web UI that scales with its window works on a phone and on an iPad.
+
+The app lays the editor out inside the safe area, with the device held upright or on its side: the status bar, the cutout of the camera and the home indicator stay outside it. The screen around the editor has the `editor_background_color` (see [Background Color](#background-color)), black when the plugin sets none, with the text of the status bar light over a dark color and dark over a light one. So a web UI needs no `env(safe-area-inset-*)`. The webview does not move the web UI for the safe area either.
+
+### What the Webview Turns Off
+
+An editor is not a web page to read. On iOS the webview has:
+
+- No scrolling of the web UI as a whole and no bounce when a finger drags past an edge
+- No zoom by a pinch or a double tap. Beamer adds `maximum-scale=1, user-scalable=no` to the viewport of the web UI, or a viewport with `width=device-width, initial-scale=1` when it has none
+- No preview of a link on a long press
+
+A web UI with a viewport of its own, such as `<meta name="viewport" content="width=device-width, initial-scale=1">`, keeps it with the two limits added. Text selection and the callout of a long press stay on: a web UI turns them off itself where it wants to, as the tuner does with `user-select: none`.
+
+### Touch
+
+The controls of `beamer-controls` follow pointer events, so a finger drags a dial or a slider as a mouse does, each drag one gesture in the host. They set `touch-action: none` on the element, so a drag turns the control instead of scrolling. A control of your own that follows a drag needs the same. Shift for the finer drag and the resets by a click with a key held need a keyboard.
+
+A finger does not hover. WebKit on iOS sets `:hover` on a tap and keeps it until a tap elsewhere, so hover effects stick and a first tap may only show what `:hover` reveals. Put hover effects under `@media (hover: hover)`. Tailwind's `hover:` variant does that by itself since version 4.
+
+### A Layout for a Tall Window
+
+A phone held upright gives the editor a tall, narrow window. Choose the layout by the window's shape, not by the system: a host can give the editor a tall window too, on the Mac as well. The tuner switches to its upright layout at a width of 5/8 of the height and narrower. Its CSS scales the rem with the window for each layout:
+
+```css
+/* The desk layout of 520 x 360 pixels, scaled to fit the window. */
+html {
+  font-size: min(100vw / 32.5, 100vh / 22.5);
+}
+
+/* The upright layout: 402 pixels wide at a rem of 16 px. */
+@media (max-aspect-ratio: 5/8) {
+  html {
+    font-size: calc(100vw / 25.125);
+  }
+}
+```
+
+Its markup reads the same query to choose between the two layouts, with `MediaQuery` of `svelte/reactivity` (shortened):
+
+```svelte
+<script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+
+  const upright = new MediaQuery("max-aspect-ratio: 5/8");
+</script>
+
+{#if upright.current}
+  <Display upright />
+{:else}
+  <Display />
+{/if}
+```
+
+The compressor does the same in React with `(orientation: portrait)` and a small hook of its own (`useMediaQuery`).
+
+For a web UI on iOS from a dev server, see [Development Server](#development-server).
 
 ## Asset Embedding
 
@@ -930,9 +994,9 @@ static WEBVIEW_ASSETS: EmbeddedAssets = EmbeddedAssets::new(&[
 
 When embedded assets are available, the WebView navigates to `beamer://localhost/index.html`. A per-plugin `WKURLSchemeHandler` intercepts requests to the `beamer://` scheme and serves files from the `EmbeddedAssets` table.
 
-The Objective-C classes behind the WebView (the WebView itself, the scheme handler, the message handler and the navigation delegate) are registered at runtime under names that are unique to the plugin binary, so multiple Beamer plugins loaded in the same host process do not share them. Each handler instance stores its own assets pointer as an ObjC ivar, avoiding any global state.
+The Objective-C classes behind the WebView (the scheme handler, the message handler, the navigation delegate and on macOS the WebView itself) are registered at runtime under names that are unique to the plugin binary, so multiple Beamer plugins loaded in the same host process do not share them. Each handler instance stores its own assets pointer as an ObjC ivar, avoiding any global state.
 
-The WebView is a subclass of `WKWebView` that accepts the first click in a window that is not active. A host may open the editor without activating its window (Logic Pro does). The first click would otherwise only activate it.
+On macOS the WebView is a subclass of `WKWebView` that accepts the first click in a window that is not active. A host may open the editor without activating its window (Logic Pro does). The first click would otherwise only activate it.
 
 Path lookup uses `NSURL::path()` to get the decoded path component, stripping query strings, fragments and percent-encoding. The MIME type is inferred from the file extension.
 
@@ -956,11 +1020,17 @@ When this variable is set:
 
 This enables hot-reload workflows during development. The Beamer runtime (`beamer_runtime.js`) is still injected as a user script, so all `__BEAMER__` APIs work the same way regardless of asset source.
 
-Developer tools (Web Inspector on macOS) are enabled automatically in debug builds of every format: Beamer sets `WebViewConfig::dev_tools` from `debug_assertions`. On macOS, a right click on the page then offers Reload and Inspect Element. Safari's Develop menu lists the page as well.
+The iOS simulator reaches the dev server on the Mac it runs on at the same `localhost` URL, so the plugin's own app loads the web UI from it with hot reload as well:
+
+```bash
+BEAMER_DEV_URL=http://localhost:5173 cargo xtask bundle tuner --ios-simulator --install
+```
+
+Developer tools (Web Inspector) are enabled automatically in debug builds of every format: Beamer sets `WebViewConfig::dev_tools` from `debug_assertions`. On macOS, a right click on the page then offers Reload and Inspect Element. Safari's Develop menu lists the page as well, on iOS from the Mac that runs the simulator.
 
 ## Context Menu
 
-A right click or Control click on the editor shows no menu from the webview in release builds: the Reload, Copy, Look Up, Translate and Share items of a browser have no place in a plugin editor. A page can show a menu of its own (for MIDI learn on a dial, say) by handling the `contextmenu` event and calling `preventDefault()`, in every build.
+On macOS a right click or Control click on the editor shows no menu from the webview in release builds: the Reload, Copy, Look Up, Translate and Share items of a browser have no place in a plugin editor. A page can show a menu of its own (for MIDI learn on a dial, say) by handling the `contextmenu` event and calling `preventDefault()`, in every build.
 
 ## When the Page Loads Again
 
@@ -968,7 +1038,7 @@ A page loads again after Reload in a debug build, `location.reload()`, a reload 
 
 ## Background Color
 
-The WKWebView's default background is disabled (`drawsBackground = false`), making it fully transparent. Whatever is behind the webview is visible until web content covers it. In some DAWs, the view behind the webview has a white background, causing a visible flash before your UI renders.
+The WKWebView paints no background of its own, so it is fully transparent: on macOS with `drawsBackground = false`, on iOS as a view that is not opaque, with a clear background on it and on its scroll view. Whatever is behind the webview is visible until web content covers it. In some DAWs, the view behind the webview has a white background, causing a visible flash before your UI renders.
 
 To prevent this, set `editor_background_color` in `Config.toml`:
 
@@ -976,7 +1046,7 @@ To prevent this, set `editor_background_color` in `Config.toml`:
 editor_background_color = "#1a1a2e"
 ```
 
-The macro parses the hex string into `[R, G, B, A]` bytes (alpha is always 255). At runtime, this color is painted on the parent `NSView`'s `CALayer` before the WKWebView is added to it. It stays visible through the transparent webview until your web content renders its own background on top.
+The macro parses the hex string into `[R, G, B, A]` bytes (alpha is always 255). At runtime, this color is painted on the parent view (the layer of the `NSView` on macOS, the background of the `UIView` on iOS) before the WKWebView is added to it. The plugin's own app on iOS paints it on the whole screen as well, around the editor. It stays visible through the transparent webview until your web content renders its own background on top.
 
 This is independent from any background set in HTML, CSS or JS. You can use either approach, or both.
 
@@ -984,6 +1054,6 @@ This is independent from any background set in HTML, CSS or JS. You can use eith
 
 ### Windows WebView2 Support
 
-The Windows platform backend (`beamer-webview/src/platform/windows.rs`) is a stub that returns `WebViewError::PlatformNotSupported`. All WebView functionality currently targets macOS only.
+The Windows platform backend (`beamer-webview/src/platform/windows.rs`) is a stub that returns `WebViewError::PlatformNotSupported`. All WebView functionality currently targets macOS and iOS only.
 
 A future implementation would use Microsoft's WebView2 (Edge/Chromium) control via either the `webview2` crate or direct COM interop. The `WebViewConfig` struct is platform-agnostic. A Windows backend needs `WindowsWebView::attach_to_parent()` with a scheme handler and a message handler, `evaluate_js()` and a 60 Hz sync timer in the VST3 editor in place of the NSTimer. The C-ABI bridge in `ffi.rs` serves only the Audio Unit wrappers, which Windows does not have.

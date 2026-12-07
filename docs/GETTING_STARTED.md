@@ -22,6 +22,8 @@ cargo xtask bundle gain --auv3 --vst3 --release --install
 
 The gain example has no editor: the host shows its parameter in a generic view of its own. Bundle `delay` the same way to see one with an editor.
 
+On iOS a plugin ships inside an app, which Beamer makes the plugin's own app: `cargo xtask bundle tuner --ios-simulator --install` builds the tuner as one for the simulator (see [The app on iOS](BUILDING.md#the-app-on-ios), with its prerequisites under [iOS](BUILDING.md#ios)).
+
 ## A Plugin of Your Own
 
 Start from the gain example, the smallest one:
@@ -98,7 +100,7 @@ log_level = "warn"
 
 ## An Editor
 
-A plugin has an editor when its crate has a web UI in a `webview/` folder next to `Config.toml`. `#[beamer::export]` embeds its files in the plugin at compile time and the editor shows `index.html` in the system's webview (WKWebView on macOS). There is no setting to turn the editor on.
+A plugin has an editor when its crate has a web UI in a `webview/` folder next to `Config.toml`. `#[beamer::export]` embeds its files in the plugin at compile time and the editor shows `index.html` in the system's webview (WKWebView on macOS and iOS). There is no setting to turn the editor on.
 
 Give the editor its size in `Config.toml`:
 

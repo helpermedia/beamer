@@ -2,7 +2,7 @@
 
 **Purpose:** This document tracks which framework features are tested by example plugins and provides a roadmap for comprehensive feature coverage. Examples serve as both documentation and integration tests - implementing features in examples helps discover bugs early.
 
-**Last Updated:** 2026-12-05
+**Last Updated:** 2026-12-07
 **Current Examples:** gain, compressor, equalizer, delay, synthesizer, midi-transform, drum-synth, webview-demo, tuner
 
 ---
@@ -69,7 +69,7 @@
 | | 14-bit CC | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **UNTESTED** |
 | | MIDI 2.0 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **UNTESTED** |
 | | ChordInfo/ScaleInfo | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **UNTESTED** |
-| **Editor** (macOS only) | `#[beamer::handler]` (methods) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | Bidirectional IPC |
+| **Editor** (macOS and iOS) | `#[beamer::handler]` (methods) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | Bidirectional IPC |
 | | WebViewEventQueue | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Events from Rust to JS; senders made from it (delay, compressor, midi-transform, drum-synth, tuner) |
 | | WebViewValueSender | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | Output meter from the audio thread, host tempo (delay), meters and sidechain status (compressor), a meter per drum (drum-synth), the pitch the detector heard (tuner) |
 | | WebViewStreamSender | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | Level history from the audio thread, the notes and CCs that pass through (midi-transform), the hits (drum-synth) |
@@ -88,6 +88,13 @@
 | | Packages for web UIs (`beamer-api`, `beamer-controls`, `beamer-react`) | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | From the bun workspace, read from source by Vite; drum-synth and tuner with `beamer-svelte` instead of `beamer-react`, `fallingLevels` of `beamer-controls` for the meters and the tuner's input level |
 | | Svelte web UI (`beamer-svelte`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | Faders, balance sliders, text fields and selects for the outputs as Svelte components, a parameter view for the strips' names and the levels' ranges, meters and a `State` field as Svelte stores (drum-synth); a dial, a switch, a text field and a parameter view (tuner) |
 | | Horizontal slider (`orientation`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | The balance of each drum, a lying slider with the thumb at `position` |
+| | Layout by the window's shape | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | A portrait layout under `@media (orientation: portrait)` (compressor), an upright one under `max-aspect-ratio: 5/8`, also read with Svelte's `MediaQuery` to pick the components (tuner) |
+| | `isApp` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Leaves out the mute switch in the plugin's own app, which has no audio output (tuner) |
+| | `platform` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **UNTESTED** |
+| **iOS App** | `--ios-simulator` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The app with the plugin's editor as its screen, the microphone as its input and the AUv3 extension for hosts inside (tuner) |
+| | `app_microphone_usage` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The reason the system shows when the app asks for the microphone |
+| | `app_audio_output` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Off: the tuner listens and is never heard, so a speaker next to the microphone does not feed back |
+| | `app_keeps_screen_on` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The screen stays on while a player looks at the tuner between notes |
 
 **Legend:**
 - ✅ Tested/Used
