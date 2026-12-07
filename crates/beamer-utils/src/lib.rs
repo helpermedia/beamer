@@ -14,7 +14,10 @@
 //! - [`fnv1a_31`] - the same hash in 31 bits, for parameter group IDs
 //! - [`web_ui`] - Where the web UI of a plugin comes from, for the export
 //!   macro and the bundler
+//! - [`color`] - The colors a `Config.toml` names, for the export macro
+//!   and the bundler
 
+pub mod color;
 pub mod hash;
 pub mod web_ui;
 
