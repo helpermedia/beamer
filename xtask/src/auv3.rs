@@ -526,23 +526,11 @@ fn install_auv3(bundle_dir: &Path, bundle_name: &str, verbose: bool) -> Result<(
         .arg(&dest)
         .status();
 
-    // Give the system a moment to register the extension
+    // Give the system a moment to register the extension. The app needs
+    // no ending: its main function returns at once. Ending processes of its
+    // name would hit the plugin's iOS app in a simulator, which runs on the
+    // Mac under the same name.
     std::thread::sleep(std::time::Duration::from_millis(500));
-
-    // Terminate the background app (it has LSBackgroundOnly so it won't show UI)
-    let executable_name = bundle_name.trim_end_matches(".app");
-    let killall_app = Command::new("killall")
-        .arg(executable_name)
-        .output();
-
-    if verbose {
-        if let Ok(output) = killall_app {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            for line in stderr.lines() {
-                crate::verbose!(verbose, "    {}", line);
-            }
-        }
-    }
 
     // Also refresh AU cache
     refresh_au_registry(verbose);
