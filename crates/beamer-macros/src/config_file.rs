@@ -156,6 +156,20 @@ impl ConfigFile {
                 self.plugin_code
             ));
         }
+        // The bundler writes these into property lists and generated
+        // sources, where a line break or another control character breaks
+        // the file.
+        let texts = [
+            ("name", Some(&self.name)),
+            ("vendor", self.vendor.as_ref()),
+            ("manufacturer_code", Some(&self.manufacturer_code)),
+            ("plugin_code", Some(&self.plugin_code)),
+        ];
+        for (key, text) in texts {
+            if text.is_some_and(|text| text.chars().any(char::is_control)) {
+                return Err(format!("{key} must not contain control characters such as a line break"));
+            }
+        }
         category_variant(&self.category)?;
         match (self.category.as_str(), self.midi_input) {
             ("midi_effect", Some(false)) => {
@@ -208,6 +222,23 @@ mod tests {
         .expect("an unknown key is an error")
         .to_string();
         assert!(error.contains("editor_siz"), "{}", error);
+    }
+
+    #[test]
+    fn test_control_characters_are_refused() {
+        let validate = |extra: &str, name: &str, code: &str| {
+            toml::from_str::<ConfigFile>(&format!(
+                "name = \"{name}\"\ncategory = \"effect\"\nmanufacturer_code = \"Test\"\n\
+                 plugin_code = \"{code}\"\n{extra}"
+            ))
+            .expect("a Config.toml with the required fields")
+            .validate()
+        };
+        assert!(validate("", "Test", "test").is_ok());
+        // TOML escapes put the characters into the values.
+        assert!(validate("", "Two\\nLines", "test").unwrap_err().starts_with("name "));
+        assert!(validate("", "Test", "ab\\u0001c").unwrap_err().starts_with("plugin_code "));
+        assert!(validate("vendor = \"A\\tB\"\n", "Test", "test").unwrap_err().starts_with("vendor "));
     }
 
     #[test]
