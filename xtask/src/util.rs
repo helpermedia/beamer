@@ -372,6 +372,12 @@ pub fn detect_subcategories(package_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Text as the content of a plist string.
+#[must_use]
+pub fn xml_text(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 /// Values as `<string>` elements of a plist array, one per line with the
 /// given indentation before all but the first.
 #[must_use]
@@ -1048,6 +1054,14 @@ mod tests {
 
         // A tag appears once.
         assert_eq!(au_tags("augn", &names(&["generator"])), ["Generator"]);
+    }
+
+    #[test]
+    fn test_xml_text() {
+        assert_eq!(xml_text("Cut & Boost"), "Cut &amp; Boost");
+        assert_eq!(xml_text("a < b > c"), "a &lt; b &gt; c");
+        // An escaped ampersand is text too.
+        assert_eq!(xml_text("&amp;"), "&amp;amp;");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::build::{clang_arches, clang_path_flags, diagnostics_flags, get_version_info};
-use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, separate_auv2_subtype, shorten_path, to_auv2_component_name, to_separate_auv2_component_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, separate_auv2_subtype, shorten_path, to_auv2_component_name, to_separate_auv2_component_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::ComponentPlistConfig;
 
 /// Where an installed component lives, relative to the home directory.
@@ -291,15 +291,15 @@ fn create_component_info_plist(config: &ComponentPlistConfig) -> String {
         min_os = MACOS_DEPLOYMENT_TARGET,
         executable = config.executable_name,
         bundle_id = config.bundle_id,
-        manufacturer = config.codes.manufacturer,
-        component_type = config.codes.component_type,
-        subtype = config.codes.subtype,
+        manufacturer = xml_text(&config.codes.manufacturer),
+        component_type = xml_text(&config.codes.component_type),
+        subtype = xml_text(&config.codes.subtype),
         tags = tags,
         factory_name = config.factory_name,
         version = config.version_string,
         version_int = config.version_int,
-        plugin_display_name = plugin_display_name,
-        display_name = config.plugin_name.unwrap_or(config.executable_name),
+        plugin_display_name = xml_text(&plugin_display_name),
+        display_name = xml_text(config.plugin_name.unwrap_or(config.executable_name)),
     )
 }
 

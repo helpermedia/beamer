@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::build::{clang_arches, clang_path_flags, get_version_info};
-use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, shorten_path, to_au_bundle_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, shorten_path, to_au_bundle_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::AppexPlistConfig;
 
 /// Where an installed app lives, relative to the home directory.
@@ -491,15 +491,15 @@ fn create_appex_info_plist(config: &AppexPlistConfig) -> String {
         package = config.package,
         extension_point = extension_point,
         extension_class = config.extension_class,
-        manufacturer = config.codes.manufacturer,
-        component_type = config.codes.component_type,
-        subtype = config.codes.subtype,
+        manufacturer = xml_text(&config.codes.manufacturer),
+        component_type = xml_text(&config.codes.component_type),
+        subtype = xml_text(&config.codes.subtype),
         tags = tags,
         framework_bundle_id = config.framework_bundle_id,
         version = config.version_string,
         version_int = config.version_int,
-        plugin_display_name = plugin_display_name,
-        display_name = config.plugin_name.unwrap_or(config.executable_name),
+        plugin_display_name = xml_text(&plugin_display_name),
+        display_name = xml_text(config.plugin_name.unwrap_or(config.executable_name)),
     )
 }
 
