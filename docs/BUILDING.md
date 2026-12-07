@@ -9,6 +9,7 @@ the bundle each plugin format expects and optionally installs it.
 | AUv2 | `--auv2` | macOS |
 | AUv2 as a plugin of its own, to test next to the AUv3 | `--auv2-separate` | macOS |
 | AUv3 | `--auv3` | macOS |
+| The plugin's own app with its AUv3, for the simulator | `--ios-simulator` | iOS (built on a Mac with Apple Silicon) |
 | VST3 | `--vst3` | macOS (Windows in progress) |
 
 xtask is the build tool of this workspace. It finds the plugin package by
@@ -47,6 +48,22 @@ AUv2 and AUv3 the minor and the patch version can be at most 255.
   ```bash
   rustup target add x86_64-apple-darwin aarch64-apple-darwin
   ```
+
+### iOS
+
+- Apps are built for iOS and iPadOS 17.0 and later, the releases with the
+  WebKit of macOS 14.0, so a web UI can use the same features on both.
+- Xcode with the iOS platform installed (Xcode, Settings, Components, or
+  `xcodebuild -downloadPlatform iOS`): the SDK to build with and a
+  simulator to run on. A Mac with Apple Silicon.
+- The Rust target of the simulator:
+
+  ```bash
+  rustup target add aarch64-apple-ios-sim
+  ```
+
+So far xtask builds for the simulator only. A build for a device needs a
+signature from an Apple developer team, which xtask does not make yet.
 
 ## Plugin crate requirements
 
@@ -126,6 +143,46 @@ a bundle command builds.
 Ad hoc signatures are enough for local development. Distributing plugins
 outside the Mac App Store needs a Developer ID signature and notarization,
 which xtask does not do.
+
+### The app on iOS
+
+On iOS an Audio Unit ships inside an app. That app is the plugin as a
+product of its own too: `--ios-simulator` builds an app that shows the
+plugin's editor as its one screen and runs the plugin between the
+microphone and the output, with the AUv3 extension for hosts inside.
+
+```bash
+cargo xtask bundle tuner --ios-simulator --install
+xcrun simctl launch booted com.beamer.tuner
+```
+
+`--install` puts the app on the simulator that is running. Start one
+from Xcode first, or with `xcrun simctl boot "iPhone 17"`.
+
+The app creates the plugin in its own process, from the same wrapper
+code a host loads from the extension. An instrument or a generator is
+heard. An effect
+takes the microphone and is not heard unless `app_audio_output = true`
+in `Config.toml`, because a microphone next to a speaker feeds back.
+`app_microphone_usage` is the reason the system shows when it asks for
+the microphone and `app_keeps_screen_on` keeps the screen from sleeping
+(see [Plugin Configuration](REFERENCE.md#plugin-configuration)). The app
+saves the plugin's state when it leaves the screen and reads it at the
+next launch.
+
+To check the extension as a host gets it, the app can load the plugin
+from its own extension, in the extension's process:
+
+```bash
+xcrun simctl launch booted com.beamer.tuner -BeamerAppLoadsFromExtension YES
+```
+
+The plugin's log and the app's own messages (category `app`) are in the
+simulator's system log:
+
+```bash
+xcrun simctl spawn booted log stream --level debug --predicate 'subsystem == "com.beamer.tuner"'
+```
 
 ### WebView assets
 

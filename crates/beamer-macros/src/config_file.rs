@@ -60,6 +60,24 @@ pub struct ConfigFile {
     /// "debug" or "trace". Without it the plugin installs no logger.
     #[serde(default)]
     pub log_level: Option<String>,
+    /// Why the plugin's own app asks for the microphone, as the system
+    /// shows it in its question. For a plugin with an audio input.
+    #[serde(default)]
+    pub app_microphone_usage: Option<String>,
+    /// Whether the plugin is heard in its own app (default: true without an
+    /// audio input, false with one, where a microphone next to a speaker
+    /// feeds back).
+    // The bundler builds the app and reads this. The macro only takes the
+    // key and checks its type.
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub app_audio_output: Option<bool>,
+    /// Whether the screen stays on while the plugin's own app shows
+    /// (default: false).
+    // Read by the bundler, as above.
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub app_keeps_screen_on: Option<bool>,
 }
 
 /// The `LogLevel` variant for a `log_level` value.
@@ -164,6 +182,7 @@ impl ConfigFile {
             ("vendor", self.vendor.as_ref()),
             ("manufacturer_code", Some(&self.manufacturer_code)),
             ("plugin_code", Some(&self.plugin_code)),
+            ("app_microphone_usage", self.app_microphone_usage.as_ref()),
         ];
         for (key, text) in texts {
             if text.is_some_and(|text| text.chars().any(char::is_control)) {
@@ -204,6 +223,21 @@ impl ConfigFile {
         if let Some(ref id) = self.vst3_controller_id {
             validate_uuid(id, "vst3_controller_id")?;
         }
+        if let Some(ref usage) = self.app_microphone_usage {
+            if self.category != "effect" {
+                return Err(format!(
+                    "app_microphone_usage needs a plugin with an audio input (category \"effect\"), \
+                     got category {:?}",
+                    self.category
+                ));
+            }
+            if usage.trim().is_empty() {
+                return Err("app_microphone_usage must not be empty".to_string());
+            }
+        }
+        if self.app_audio_output.is_some() && self.category == "midi_effect" {
+            return Err("app_audio_output needs a plugin with audio, a midi_effect has none".to_string());
+        }
         Ok(())
     }
 }
@@ -225,6 +259,25 @@ mod tests {
     }
 
     #[test]
+    fn test_app_microphone_usage_needs_an_audio_input_and_a_text() {
+        let validate = |category: &str, usage: &str| {
+            toml::from_str::<ConfigFile>(&format!(
+                "name = \"Test\"\ncategory = \"{category}\"\nmanufacturer_code = \"Test\"\n\
+                 plugin_code = \"test\"\napp_microphone_usage = \"{usage}\"\n"
+            ))
+            .expect("a Config.toml with the required fields")
+            .validate()
+        };
+        assert!(validate("effect", "Listens to your instrument.").is_ok());
+        assert!(validate("effect", " ").unwrap_err().contains("must not be empty"));
+        // No microphone for a plugin that takes no audio in.
+        for category in ["instrument", "generator", "midi_effect"] {
+            let error = validate(category, "Listens to your instrument.").unwrap_err();
+            assert!(error.contains("app_microphone_usage"), "{}", error);
+        }
+    }
+
+    #[test]
     fn test_control_characters_are_refused() {
         let validate = |extra: &str, name: &str, code: &str| {
             toml::from_str::<ConfigFile>(&format!(
@@ -239,6 +292,38 @@ mod tests {
         assert!(validate("", "Two\\nLines", "test").unwrap_err().starts_with("name "));
         assert!(validate("", "Test", "ab\\u0001c").unwrap_err().starts_with("plugin_code "));
         assert!(validate("vendor = \"A\\tB\"\n", "Test", "test").unwrap_err().starts_with("vendor "));
+        assert!(validate("app_microphone_usage = \"A\\nB\"\n", "Test", "test")
+            .unwrap_err()
+            .starts_with("app_microphone_usage "));
+    }
+
+    #[test]
+    fn test_app_audio_output_needs_audio() {
+        let validate = |category: &str| {
+            toml::from_str::<ConfigFile>(&format!(
+                "name = \"Test\"\ncategory = \"{category}\"\nmanufacturer_code = \"Test\"\n\
+                 plugin_code = \"test\"\napp_audio_output = true\n"
+            ))
+            .expect("a Config.toml with the required fields")
+            .validate()
+        };
+        for category in ["effect", "instrument", "generator"] {
+            assert!(validate(category).is_ok(), "{category}");
+        }
+        assert!(validate("midi_effect").unwrap_err().contains("app_audio_output"));
+    }
+
+    #[test]
+    fn test_app_settings_are_read() {
+        let config = toml::from_str::<ConfigFile>(
+            "name = \"Test\"\ncategory = \"effect\"\nmanufacturer_code = \"Test\"\n\
+             plugin_code = \"test\"\napp_audio_output = false\napp_keeps_screen_on = true\n",
+        )
+        .expect("a Config.toml with the app's settings");
+        assert_eq!(config.app_audio_output, Some(false));
+        assert_eq!(config.app_keeps_screen_on, Some(true));
+        assert_eq!(config.app_microphone_usage, None);
+        assert!(config.validate().is_ok());
     }
 
     #[test]

@@ -1,12 +1,13 @@
 //! Build tooling for Beamer plugins.
 //!
-//! Usage: `cargo xtask bundle <package> [--vst3] [--auv2 | --auv2-separate] [--auv3] [--arch <arch>] [--release] [--install] [--clean]`
+//! Usage: `cargo xtask bundle <package> [--vst3] [--auv2 | --auv2-separate] [--auv3] [--ios-simulator] [--arch <arch>] [--release] [--install] [--clean]`
 //!
 //! `cargo xtask uninstall <package> [--vst3] [--auv2] [--auv3]` removes an installed plugin.
 
 mod auv2;
 mod auv3;
 mod build;
+mod ios;
 mod model_types;
 mod util;
 mod vst3;
@@ -33,6 +34,9 @@ pub struct AppexPlistConfig<'a> {
     pub plugin_name: Option<&'a str>,
     pub vendor_name: Option<&'a str>,
     pub has_editor: bool,
+    /// The keys that name the system the appex runs on and its oldest
+    /// version, as lines of the plist.
+    pub system_keys: &'a str,
 }
 
 /// Configuration for creating AUv2 component Info.plist
@@ -60,6 +64,8 @@ struct BundleConfig {
     /// AUv3 (see `util::separate_auv2_subtype`).
     build_auv2_separate: bool,
     build_auv3: bool,
+    /// Build the plugin's app for the iOS simulator (see the `ios` module).
+    build_ios_simulator: bool,
     arch: Arch,
     verbose: bool,
     /// Build with the diagnostics feature (see `beamer_core::diagnostics`).
@@ -143,12 +149,13 @@ fn main() {
     let build_auv2 = args.iter().any(|a| a == "--auv2");
     let build_auv2_separate = args.iter().any(|a| a == "--auv2-separate");
     let build_auv3 = args.iter().any(|a| a == "--auv3");
+    let build_ios_simulator = args.iter().any(|a| a == "--ios-simulator");
     let diagnostics = args.iter().any(|a| a == "--diagnostics");
 
     // Check for unknown flags. Flags that take a value consume the next arg.
     let known_flags = [
         "--release", "--install", "--clean", "--verbose", "-v", "--vst3", "--auv2", "--auv2-separate", "--auv3", "--arch",
-        "--diagnostics",
+        "--diagnostics", "--ios-simulator",
     ];
     let value_flags = ["--arch"];
     let mut rest = args.iter().skip(3);
@@ -186,8 +193,8 @@ fn main() {
         .unwrap_or(Arch::Native);
 
     // Require at least one format flag
-    if !build_vst3 && !build_auv2 && !build_auv2_separate && !build_auv3 {
-        print_error("at least one format flag is required (--auv2, --auv2-separate, --auv3 or --vst3)");
+    if !build_vst3 && !build_auv2 && !build_auv2_separate && !build_auv3 && !build_ios_simulator {
+        print_error("at least one format flag is required (--auv2, --auv2-separate, --auv3, --vst3 or --ios-simulator)");
         print_usage();
         std::process::exit(1);
     }
@@ -206,6 +213,7 @@ fn main() {
         build_auv2,
         build_auv2_separate,
         build_auv3,
+        build_ios_simulator,
         arch,
         diagnostics,
     };
@@ -394,6 +402,10 @@ fn print_usage() {
     eprintln!("            replaced by 2, bundle Beamer<Plugin>Auv2.component");
     eprintln!("  --auv3    Build AUv3 .app/.appex bundle (App Store distribution)");
     eprintln!("  --vst3    Build VST3 bundle");
+    eprintln!("  --ios-simulator");
+    eprintln!("            Build the plugin's iOS app for the simulator: the plugin with its");
+    eprintln!("            editor as an app, with the AUv3 extension for hosts inside.");
+    eprintln!("            Always arm64, whatever --arch says.");
     eprintln!();
     eprintln!("Architecture:");
     eprintln!("  --arch <arch>  Target architecture (default: native)");
@@ -408,6 +420,7 @@ fn print_usage() {
     eprintln!("               AUv2: ~/Library/Audio/Plug-Ins/Components/");
     eprintln!("               AUv3: ~/Applications/");
     eprintln!("               VST3: ~/Library/Audio/Plug-Ins/VST3/");
+    eprintln!("               iOS simulator: the simulator that is running");
     eprintln!("  --clean      Force a rebuild of the plugin before building");
     eprintln!("               Removes its build artifacts, generated AU ObjC code and previous bundles.");
     eprintln!("               Normally not needed: use it when a change isn't being picked up.");
@@ -454,6 +467,11 @@ fn bundle(config: &BundleConfig) -> Result<(), String> {
     let diagnostics_str = if config.diagnostics { ", diagnostics" } else { "" };
     status!("Bundling {} ({}, {}{})...", config.package, profile_str, arch_str, diagnostics_str);
 
+    // Before anything is built: a format this machine cannot build.
+    if config.build_ios_simulator {
+        ios::check_host()?;
+    }
+
     // Get workspace root
     let workspace_root = get_workspace_root()?;
 
@@ -468,7 +486,8 @@ fn bundle(config: &BundleConfig) -> Result<(), String> {
     // Write the model's types into a typed page first: its check reads
     // them. A test build for this machine, sharing a debug bundle's
     // artifacts.
-    let first_format = if config.build_auv2 || config.build_auv2_separate || config.build_auv3 {
+    let builds_au = config.build_auv2 || config.build_auv2_separate || config.build_auv3 || config.build_ios_simulator;
+    let first_format = if builds_au {
         build::Format::Auv2
     } else {
         build::Format::Vst3
@@ -546,6 +565,29 @@ fn bundle(config: &BundleConfig) -> Result<(), String> {
     if config.build_auv3 && cfg!(target_os = "macos") {
         let dylib_path = build_library(build::Format::Auv3)?;
         auv3::bundle_auv3(&config.package, &target_dir, &dylib_path, config.install, &workspace_root, config.arch, config.verbose)?;
+    }
+
+    // Build and bundle the iOS app for the simulator: the AUv3 library of
+    // another target, in a bundle of its own.
+    if config.build_ios_simulator {
+        let dylib_path = build::build_for_target(
+            &config.package,
+            config.release,
+            config.diagnostics,
+            &workspace_root,
+            build::Format::Auv3,
+            build::IOS_SIMULATOR_TARGET,
+            &web_ui_stamp,
+            config.verbose,
+        )?;
+        ios::bundle_ios_simulator(
+            &config.package,
+            &target_dir,
+            &dylib_path,
+            config.install,
+            &workspace_root,
+            config.verbose,
+        )?;
     }
 
     // Build and bundle VST3

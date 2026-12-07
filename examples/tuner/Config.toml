@@ -12,3 +12,8 @@ editor_background_color = "#171717"
 # Tuners name notes in scientific pitch notation: A4 is 440 Hz, the low E
 # of a guitar is E2.
 middle_c = "C4"
+# As an app of its own the tuner listens and is never heard, with the
+# screen on while a player looks at it between notes.
+app_microphone_usage = "Beamer Tuner listens to your instrument to show its pitch."
+app_audio_output = false
+app_keeps_screen_on = true

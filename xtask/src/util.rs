@@ -26,6 +26,12 @@ pub const MACOS_DEPLOYMENT_TARGET: &str = "14.0";
 /// The clang flag that selects [`MACOS_DEPLOYMENT_TARGET`].
 pub const MACOS_MIN_VERSION_FLAG: &str = "-mmacosx-version-min=14.0";
 
+/// Oldest iOS version the bundles run on.
+///
+/// It comes with the WebKit of [`MACOS_DEPLOYMENT_TARGET`], so a web UI can
+/// count on the same features on both systems.
+pub const IOS_DEPLOYMENT_TARGET: &str = "17.0";
+
 /// Simplified plugin config from Config.toml for xtask use.
 #[derive(Deserialize)]
 struct ConfigFile {
@@ -36,6 +42,42 @@ struct ConfigFile {
     vendor: Option<String>,
     subcategories: Option<Vec<String>>,
     midi_input: Option<bool>,
+    editor_background_color: Option<String>,
+    app_microphone_usage: Option<String>,
+    app_audio_output: Option<bool>,
+    app_keeps_screen_on: Option<bool>,
+}
+
+/// What the `Config.toml` of a package sets for the plugin's own app. The
+/// plugin's own build checks the values.
+#[derive(Debug, Default, PartialEq)]
+pub struct AppSettings {
+    /// Why the app asks for the microphone, when the plugin says so.
+    pub microphone_usage: Option<String>,
+    /// Whether the plugin is heard, when the plugin says so.
+    pub audio_output: Option<bool>,
+    /// Whether the screen stays on while the app shows.
+    pub keeps_screen_on: bool,
+}
+
+/// The settings for the plugin's own app in the `Config.toml` of a package,
+/// the defaults without one.
+#[must_use]
+pub fn detect_app_settings(package_dir: &Path) -> AppSettings {
+    fs::read_to_string(package_dir.join("Config.toml"))
+        .ok()
+        .and_then(|toml_str| app_settings(&toml_str))
+        .unwrap_or_default()
+}
+
+/// The app's settings in the text of a `Config.toml`.
+fn app_settings(toml_str: &str) -> Option<AppSettings> {
+    let config = toml::from_str::<ConfigFile>(toml_str).ok()?;
+    Some(AppSettings {
+        microphone_usage: config.app_microphone_usage,
+        audio_output: config.app_audio_output,
+        keeps_screen_on: config.app_keeps_screen_on.unwrap_or(false),
+    })
 }
 
 /// Extension trait for converting paths to strings with proper error handling.
@@ -370,6 +412,19 @@ pub fn detect_subcategories(package_dir: &Path) -> Vec<String> {
         .and_then(|toml_str| toml::from_str::<ConfigFile>(&toml_str).ok())
         .and_then(|config| config.subcategories)
         .unwrap_or_default()
+}
+
+/// The background color of the editor in the `Config.toml` of a package, as
+/// red, green and blue. Black without one or when it is no color (the
+/// plugin's own build reports that, by the same rule).
+#[must_use]
+pub fn detect_editor_background_color(package_dir: &Path) -> [u8; 3] {
+    fs::read_to_string(package_dir.join("Config.toml"))
+        .ok()
+        .and_then(|toml_str| toml::from_str::<ConfigFile>(&toml_str).ok())
+        .and_then(|config| config.editor_background_color)
+        .and_then(|color| beamer_utils::color::parse_hex_color(&color))
+        .unwrap_or([0; 3])
 }
 
 /// Text as the content of a plist string.
@@ -1054,6 +1109,20 @@ mod tests {
 
         // A tag appears once.
         assert_eq!(au_tags("augn", &names(&["generator"])), ["Generator"]);
+    }
+
+    #[test]
+    fn test_app_settings() {
+        let required = "name = \"Test\"\ncategory = \"effect\"\nmanufacturer_code = \"Test\"\nplugin_code = \"test\"\n";
+        assert_eq!(app_settings(required), Some(AppSettings::default()));
+
+        let settings = app_settings(&format!(
+            "{required}app_microphone_usage = \"Listens.\"\napp_audio_output = false\napp_keeps_screen_on = true\n"
+        ))
+        .unwrap();
+        assert_eq!(settings.microphone_usage.as_deref(), Some("Listens."));
+        assert_eq!(settings.audio_output, Some(false));
+        assert!(settings.keeps_screen_on);
     }
 
     #[test]

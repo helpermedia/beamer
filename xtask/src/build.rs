@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::util::{combine_or_rename_binaries, to_au_bundle_name, to_auv2_component_name, to_separate_auv2_component_name, to_vst3_bundle_name, to_vst3_executable_name, Arch, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{combine_or_rename_binaries, to_au_bundle_name, to_auv2_component_name, to_separate_auv2_component_name, to_vst3_bundle_name, to_vst3_executable_name, Arch, AuNames, PathExt, IOS_DEPLOYMENT_TARGET, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::model_types::{check_script, CheckMode};
 use crate::BundleConfig;
 
@@ -96,6 +96,7 @@ fn auv3_rustc_args(
     plugin_name: &str,
     names: &AuNames,
     objc_lib_dir: &Path,
+    target: &str,
 ) -> Result<Vec<String>, String> {
     let objc_lib_dir_str = objc_lib_dir.to_str()
         .ok_or_else(|| "Invalid ObjC library directory path".to_string())?;
@@ -114,7 +115,7 @@ fn auv3_rustc_args(
         ("-C", format!("link-arg=-Wl,-exported_symbol,_OBJC_CLASS_$_{}", extension_class)),
         ("-C", format!("link-arg=-Wl,-exported_symbol,_OBJC_METACLASS_$_{}", wrapper_class)),
         ("-C", format!("link-arg=-Wl,-exported_symbol,_OBJC_METACLASS_$_{}", extension_class)),
-        ("-C", deployment_target_link_arg()),
+        ("-C", deployment_target_link_arg(target)?),
     ];
 
     // Every flag and its value is a separate argument for rustc.
@@ -352,7 +353,7 @@ fn vst3_rustc_args(package: &str, target: &str) -> Vec<String> {
         "-C".to_string(),
         format!("link-arg=-Wl,-install_name,@loader_path/{}", to_vst3_executable_name(package)),
         "-C".to_string(),
-        deployment_target_link_arg(),
+        format!("link-arg={MACOS_MIN_VERSION_FLAG}"),
     ]
 }
 
@@ -369,24 +370,75 @@ fn plugin_rustc_args(
     verbose: bool,
 ) -> Result<Vec<String>, String> {
     match format {
-        Format::Auv2 => Ok(vec!["-C".to_string(), deployment_target_link_arg()]),
+        Format::Auv2 => Ok(vec!["-C".to_string(), deployment_target_link_arg(target)?]),
         Format::Auv3 => {
             crate::verbose!(verbose, "    Generating plugin-specific ObjC for {} ({})...", package, target);
             let names = AuNames::detect(package, &crate::util::find_package(package, workspace_root)?.dir);
             let objc_lib_dir = compile_plugin_objc(package, &names, workspace_root, target, diagnostics)?;
-            auv3_rustc_args(package, &names, &objc_lib_dir)
+            auv3_rustc_args(package, &names, &objc_lib_dir, target)
         }
         Format::Vst3 => Ok(vst3_rustc_args(package, target)),
     }
 }
 
-/// The minimum macOS version as a linker argument for the plugin crate.
+/// The minimum system version of an Apple target as a linker argument for
+/// the plugin crate.
 ///
-/// The build also gets the version through `MACOSX_DEPLOYMENT_TARGET`, but
-/// cargo does not notice when that variable changes. It does notice a changed
-/// argument, so this makes it link the library again when the version changes.
-fn deployment_target_link_arg() -> String {
-    format!("link-arg={MACOS_MIN_VERSION_FLAG}")
+/// The build also gets the version through the deployment target variable
+/// (see `set_deployment_target`), but cargo does not notice when that
+/// variable changes. It does notice a changed argument, so this makes it
+/// link the library again when the version changes.
+fn deployment_target_link_arg(target: &str) -> Result<String, String> {
+    Ok(format!("link-arg={}", min_version_flag(target)?))
+}
+
+/// The Rust target of the iOS simulator on a Mac with Apple silicon.
+pub const IOS_SIMULATOR_TARGET: &str = "aarch64-apple-ios-sim";
+
+/// Whether a target is one of Apple's systems, whose binaries are Mach-O.
+fn is_apple_target(target: &str) -> bool {
+    target.ends_with("-apple-darwin") || target == IOS_SIMULATOR_TARGET
+}
+
+/// The clang flag that selects the minimum system version of an Apple
+/// target. It also selects the system the code is compiled for.
+fn min_version_flag(target: &str) -> Result<String, String> {
+    if target.ends_with("-apple-darwin") {
+        Ok(MACOS_MIN_VERSION_FLAG.to_string())
+    } else if target == IOS_SIMULATOR_TARGET {
+        Ok(format!("-mios-simulator-version-min={IOS_DEPLOYMENT_TARGET}"))
+    } else {
+        Err(format!("Unsupported target: {}", target))
+    }
+}
+
+/// The name of the SDK that clang needs named for a target. A Mac target
+/// builds with the default SDK.
+fn sdk_name(target: &str) -> Option<&'static str> {
+    (target == IOS_SIMULATOR_TARGET).then_some("iphonesimulator")
+}
+
+/// The clang flags that select what a target is compiled for: the
+/// architecture, the system with its minimum version and, for a system
+/// other than the Mac's, its SDK.
+pub fn clang_target_flags(target: &str) -> Result<Vec<String>, String> {
+    let mut flags = vec!["-arch".to_string(), clang_arch(target)?.to_string(), min_version_flag(target)?];
+    if let Some(sdk) = sdk_name(target) {
+        let output = Command::new("xcrun")
+            .args(["--sdk", sdk, "--show-sdk-path"])
+            .output()
+            .map_err(|e| format!("Failed to run xcrun: {}", e))?;
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !output.status.success() || path.is_empty() {
+            return Err(format!(
+                "The {sdk} SDK was not found: {}. It comes with Xcode.",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        flags.push("-isysroot".to_string());
+        flags.push(path);
+    }
+    Ok(flags)
 }
 
 /// Create the cargo command that builds the plugin crate for one target.
@@ -492,9 +544,9 @@ fn plugin_build_command(
     Ok(cmd)
 }
 
-/// Build for the same minimum macOS version as the parts of the bundle that
-/// clang compiles, on an Apple target. The compiler's own default differs
-/// per architecture.
+/// Build for the same minimum system version as the parts of the bundle
+/// that clang compiles, on an Apple target. The compiler's own default
+/// differs per architecture.
 ///
 /// Every cargo command that shares the plugin's artifacts sets it: a
 /// different value builds every crate with C code or Apple frameworks
@@ -502,6 +554,8 @@ fn plugin_build_command(
 pub fn set_deployment_target(cmd: &mut Command, target: &str) {
     if target.ends_with("-apple-darwin") {
         cmd.env("MACOSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET);
+    } else if target == IOS_SIMULATOR_TARGET {
+        cmd.env("IPHONEOS_DEPLOYMENT_TARGET", IOS_DEPLOYMENT_TARGET);
     }
 }
 
@@ -522,8 +576,24 @@ pub fn build_native(
         unreachable!("Universal should use build_universal");
     };
 
+    build_for_target(package, release, diagnostics, workspace_root, format, target, web_ui_stamp, verbose)
+}
+
+/// Build the plugin library for one target.
+#[allow(clippy::too_many_arguments)]
+pub fn build_for_target(
+    package: &str,
+    release: bool,
+    diagnostics: bool,
+    workspace_root: &Path,
+    format: Format,
+    target: &str,
+    web_ui_stamp: &str,
+    verbose: bool,
+) -> Result<PathBuf, String> {
     let arch_name = clang_arch(target)?;
-    crate::status!("  Building {} ({})...", format.label(), arch_name);
+    let system = if target == IOS_SIMULATOR_TARGET { ", iOS simulator" } else { "" };
+    crate::status!("  Building {} ({}{})...", format.label(), arch_name, system);
 
     let profile = if release { "release" } else { "debug" };
     let lib_name = package.replace('-', "_");
@@ -546,7 +616,7 @@ pub fn build_native(
         return Err(format!("Built library not found: {}", dylib_path.display()));
     }
 
-    if target.ends_with("-apple-darwin") {
+    if is_apple_target(target) {
         check_string_table_alignment(&dylib_path)?;
     }
 
@@ -768,7 +838,7 @@ pub fn target_triples(arch: Arch) -> Vec<&'static str> {
 pub fn clang_arch(target: &str) -> Result<&'static str, String> {
     match target {
         "x86_64-apple-darwin" => Ok("x86_64"),
-        "aarch64-apple-darwin" => Ok("arm64"),
+        "aarch64-apple-darwin" | IOS_SIMULATOR_TARGET => Ok("arm64"),
         _ => Err(format!("Unsupported target: {}", target)),
     }
 }
@@ -801,10 +871,20 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
     if config.build_vst3 {
         formats.push("VST3");
     }
+    if config.build_ios_simulator {
+        formats.push("iOS simulator");
+    }
     crate::status!("  Cleaning ({})...", formats.join(", "));
 
     // Remove the plugin's build artifacts so that cargo rebuilds and relinks it.
-    for target in target_triples(config.arch) {
+    let mut targets = Vec::new();
+    if config.build_vst3 || config.build_auv2 || config.build_auv2_separate || config.build_auv3 {
+        targets.extend(target_triples(config.arch));
+    }
+    if config.build_ios_simulator {
+        targets.push(IOS_SIMULATOR_TARGET);
+    }
+    for target in targets {
         let mut cmd = Command::new("cargo");
         cmd.arg("clean")
             .arg("-p")
@@ -828,7 +908,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
     }
 
     // Remove the generated ObjC sources and static libraries (AU builds only).
-    if config.build_auv2 || config.build_auv2_separate || config.build_auv3 {
+    if config.build_auv2 || config.build_auv2_separate || config.build_auv3 || config.build_ios_simulator {
         let gen_dir = workspace_root.join("target").join("au-gen").join(package);
         if gen_dir.exists() {
             crate::verbose!(verbose, "    Removing: {}", gen_dir.display());
@@ -836,7 +916,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
         }
     }
 
-    // Clean previous VST3 bundle
+    // Clean previous VST3 bundle.
     if config.build_vst3 {
         let vst3_bundle_name = to_vst3_bundle_name(package);
         let vst3_path = target_dir.join(&vst3_bundle_name);
@@ -857,7 +937,16 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
         }
     }
 
-    // Clean previous AUv3 app bundle
+    // Clean previous iOS app bundle.
+    if config.build_ios_simulator {
+        let app_path = target_dir.join(crate::ios::SIMULATOR_DIR).join(to_au_bundle_name(package));
+        if app_path.exists() {
+            crate::verbose!(verbose, "    Removing: {}", app_path.display());
+            fs::remove_dir_all(&app_path).map_err(|e| e.to_string())?;
+        }
+    }
+
+    // Clean previous AUv3 app bundle.
     if config.build_auv3 {
         let auv3_bundle_name = to_au_bundle_name(package);
         let app_path = target_dir.join(&auv3_bundle_name);
@@ -871,7 +960,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
 }
 
 /// Flags for compiling the generated ObjC sources.
-const OBJC_FLAGS: [&str; 3] = ["-fobjc-arc", "-fmodules", MACOS_MIN_VERSION_FLAG];
+const OBJC_FLAGS: [&str; 2] = ["-fobjc-arc", "-fmodules"];
 
 /// The clang define of a diagnostics build, for the AU shims.
 pub const DIAGNOSTICS_DEFINE: &str = "-DBEAMER_DIAGNOSTICS=1";
@@ -951,10 +1040,12 @@ fn compile_plugin_objc(
         .map_err(|e| format!("Failed to run clang: {}", e))?
         .stdout;
     let path_flags = clang_path_flags(workspace_root)?;
-    let flags: Vec<&str> = OBJC_FLAGS
+    let target_flags = clang_target_flags(target)?;
+    let flags: Vec<&str> = target_flags
         .iter()
-        .chain(diagnostics_flags(diagnostics))
-        .copied()
+        .map(String::as_str)
+        .chain(OBJC_FLAGS)
+        .chain(diagnostics_flags(diagnostics).iter().copied())
         .chain(path_flags.iter().map(String::as_str))
         .collect();
     let flags = flags.join(" ");
@@ -999,15 +1090,13 @@ fn compile_plugin_objc(
     fs::write(&extension_path, &extension_source)
         .map_err(|e| format!("Failed to write AuExtension.m: {}", e))?;
 
-    // Determine architecture for clang
-    let arch = clang_arch(target)?;
-
     // Compile AuWrapper.m to static library
     let wrapper_obj = gen_dir.join("AuWrapper.o");
     let wrapper_lib = gen_dir.join(format!("lib{}_au_objc.a", lib_name));
 
     let status = Command::new("clang")
-        .args(["-c", "-arch", arch])
+        .arg("-c")
+        .args(&target_flags)
         .args(OBJC_FLAGS)
         .args(diagnostics_flags(diagnostics))
         .args(&path_flags)
@@ -1039,7 +1128,8 @@ fn compile_plugin_objc(
     let extension_lib = gen_dir.join(format!("lib{}_au_extension.a", lib_name));
 
     let status = Command::new("clang")
-        .args(["-c", "-arch", arch])
+        .arg("-c")
+        .args(&target_flags)
         .args(OBJC_FLAGS)
         .args(diagnostics_flags(diagnostics))
         .args(&path_flags)
@@ -1205,6 +1295,7 @@ mod tests {
         assert_eq!(target_triples(Arch::Native).len(), 1);
 
         assert!(clang_arch("x86_64-pc-windows-msvc").is_err());
+        assert_eq!(clang_arch(IOS_SIMULATOR_TARGET).unwrap(), "arm64");
     }
 
     #[test]
@@ -1353,11 +1444,42 @@ mod tests {
         assert_eq!(target_of("aarch64-apple-darwin"), expected);
         assert_eq!(target_of("x86_64-apple-darwin"), expected);
         assert_eq!(target_of("x86_64-pc-windows-msvc"), None);
+        // An iOS build has a variable of its own.
+        assert_eq!(target_of(IOS_SIMULATOR_TARGET), None);
+        let cmd = plugin_build_command("gain", IOS_SIMULATOR_TARGET, Format::Auv3, false, false, Path::new("."), "", &[])
+            .expect("command");
+        let ios = cmd
+            .get_envs()
+            .find(|(key, _)| *key == "IPHONEOS_DEPLOYMENT_TARGET")
+            .map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()));
+        assert_eq!(ios, Some(Some(IOS_DEPLOYMENT_TARGET.to_string())));
+    }
+
+    #[test]
+    fn test_clang_target_flags() {
+        // A Mac target builds with the default SDK.
+        assert_eq!(
+            clang_target_flags("aarch64-apple-darwin").unwrap(),
+            ["-arch", "arm64", MACOS_MIN_VERSION_FLAG]
+        );
+        assert_eq!(
+            clang_target_flags("x86_64-apple-darwin").unwrap(),
+            ["-arch", "x86_64", MACOS_MIN_VERSION_FLAG]
+        );
+        assert!(clang_target_flags("x86_64-pc-windows-msvc").is_err());
+
+        // The version flag of the simulator also selects the system.
+        assert_eq!(
+            min_version_flag(IOS_SIMULATOR_TARGET).unwrap(),
+            format!("-mios-simulator-version-min={IOS_DEPLOYMENT_TARGET}")
+        );
+        assert_eq!(sdk_name(IOS_SIMULATOR_TARGET), Some("iphonesimulator"));
+        assert_eq!(sdk_name("aarch64-apple-darwin"), None);
     }
 
     #[test]
     fn test_vst3_rustc_args() {
-        let deployment_target = deployment_target_link_arg();
+        let deployment_target = deployment_target_link_arg("aarch64-apple-darwin").unwrap();
         assert_eq!(
             vst3_rustc_args("midi-transform", "aarch64-apple-darwin"),
             [
@@ -1386,7 +1508,9 @@ mod tests {
     #[test]
     fn test_auv3_rustc_args_are_separate_arguments() {
         let names = names("aumi", "midi", "Bmer");
-        let args = auv3_rustc_args("midi-transform", &names, Path::new("/tmp/My Projects/au-gen")).unwrap();
+        let args =
+            auv3_rustc_args("midi-transform", &names, Path::new("/tmp/My Projects/au-gen"), "aarch64-apple-darwin")
+                .unwrap();
 
         // Every flag is followed by its value. A space in the path does
         // not split an argument.
@@ -1397,6 +1521,12 @@ mod tests {
         );
         assert!(args.chunks(2).all(|pair| pair[0] == "-C"));
         assert!(args.contains(&format!("link-arg=-Wl,-exported_symbol,_OBJC_CLASS_$_{}", names.wrapper_class)));
+        assert!(args.contains(&format!("link-arg={MACOS_MIN_VERSION_FLAG}")));
+
+        // The library of an iOS build is linked for iOS.
+        let args =
+            auv3_rustc_args("midi-transform", &names, Path::new("/tmp/au-gen"), IOS_SIMULATOR_TARGET).unwrap();
+        assert!(args.contains(&format!("link-arg=-mios-simulator-version-min={IOS_DEPLOYMENT_TARGET}")));
     }
 
     /// A 64-bit Mach-O image with one symbol table command.
@@ -1459,6 +1589,6 @@ mod tests {
         // in a process that loads both formats.
         let args = plugin_rustc_args("midi-transform", Path::new("."), Format::Auv2, "aarch64-apple-darwin", false, false)
             .unwrap();
-        assert_eq!(args, ["-C".to_string(), deployment_target_link_arg()]);
+        assert_eq!(args, ["-C".to_string(), deployment_target_link_arg("aarch64-apple-darwin").unwrap()]);
     }
 }

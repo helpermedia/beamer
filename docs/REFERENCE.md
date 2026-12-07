@@ -63,6 +63,9 @@ log_level = "warn"
 | `sample_accurate_automation` | Boolean | Apply host parameter changes within a block instead of before it, by running a block as sub-blocks (default: `false`, see [Sample-Accurate Automation](#sample-accurate-automation)) |
 | `middle_c` | String | The name of MIDI note 60 in note names (`kind = "note_number"` and `noteName()` in the web UI): `"C3"` (default, as in Logic, Cubase, Pro Tools, Ableton Live, Bitwig and Studio One) or `"C4"` (as in Reaper and scientific pitch notation) |
 | `log_level` | String | Log the framework's and the plugin's messages up to this level: `"error"`, `"warn"`, `"info"`, `"debug"` or `"trace"` (see [Logging](#logging)). Without it the plugin installs no logger |
+| `app_microphone_usage` | String | Why the plugin's own app (see [BUILDING.md](BUILDING.md)) asks for the microphone, as the system shows it in its question. Only for an effect. Without it the app says `<name> uses the microphone as its audio input.` |
+| `app_audio_output` | Boolean | Whether the plugin is heard in its own app (default: `true` for a plugin without an audio input, `false` for an effect, where a microphone next to a speaker feeds back). Off, the plugin still runs, so a tuner or an analyzer shows its input. Not for a MIDI effect, which has no audio |
+| `app_keeps_screen_on` | Boolean | Whether the screen stays on while the plugin's own app shows (default: `false`) |
 
 **Advanced Optional Fields:**
 
@@ -83,13 +86,13 @@ log_level = "warn"
 
 The framework reports problems through the `log` crate: entries of a saved state it had to skip, MIDI or parameter events the audio thread had to drop, a WebView that could not load. A plugin sees these (and its own `log` messages) once it sets `log_level` in `Config.toml`. The wrappers then install a logger when the plugin is loaded.
 
-On macOS the messages go to the unified system log, under the subsystem `com.beamer.<package>` and a category per format (`vst3`, `au`). This works in every host, also in the sandboxed process of an AUv3. Read them as they come with:
+On macOS and iOS the messages go to the unified system log, under the subsystem `com.beamer.<package>` and a category per format (`vst3`, `au`). A plugin's own app on iOS adds its messages under the category `app` (see [The app on iOS](BUILDING.md#the-app-on-ios) for reading the log of a simulator). This works in every host, also in the sandboxed process of an AUv3. Read them as they come with:
 
 ```bash
 cargo xtask log <package>
 ```
 
-or later with `cargo xtask log <package> --last 1h` (or `/usr/bin/log show --last 1h --info --predicate 'subsystem == "com.beamer.<package>"'`, with the full path because `log` is a different command in the zsh shell), or in Console.app. Warnings and errors stay in the system log, debug messages only show up while you watch. Other platforms do not log yet.
+or later with `cargo xtask log <package> --last 1h` (or `/usr/bin/log show --last 1h --info --predicate 'subsystem == "com.beamer.<package>"'`, with the full path because `log` is a different command in the zsh shell), or in Console.app. Warnings and errors stay in the system log, debug messages only show up while you watch. Other platforms do not log yet. `cargo xtask log` reads the log of the Mac it runs on.
 
 Every plugin binary has its own logger, so a plugin cannot get in the way of the host or of other plugins. A plugin that installs a logger of its own does not set `log_level`. Nothing logs on the audio thread: the wrappers note dropped events there and log them later on a host thread. A plugin's `process()` should not log either. The one exception is the report of the [allocation check](#allocation-check) in debug builds.
 
