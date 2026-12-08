@@ -1081,24 +1081,32 @@ static UInt32 BeamerAuv2ClumpOf(BeamerAuv2Instance* inst, int32_t groupId) {
     return kAudioUnitClumpID_System;
 }
 
+// Open failed: free the instance as Close does, then return `status`. The
+// system calls no Close after a failed Open. Close frees only what exists,
+// so it also takes an instance that opened partway.
+static OSStatus BeamerAuv2OpenFailed(BeamerAuv2Instance* inst, OSStatus status) {
+    BeamerAuv2Close(inst);
+    return status;
+}
+
 static OSStatus BeamerAuv2Open(void* self, AudioComponentInstance ci) {
     BeamerAuv2Instance* inst = (BeamerAuv2Instance*)self;
     inst->componentInstance = ci;
     OSStatus descriptionStatus = AudioComponentGetDescription(
         AudioComponentInstanceGetComponent(ci), &inst->componentDescription);
     if (descriptionStatus != noErr) {
-        return descriptionStatus;
+        return BeamerAuv2OpenFailed(inst, descriptionStatus);
     }
 
     // Ensure Rust factory is registered
     if (!beamer_au_ensure_factory_registered()) {
-        return kAudioUnitErr_FailedInitialization;
+        return BeamerAuv2OpenFailed(inst, kAudioUnitErr_FailedInitialization);
     }
 
     // Create Rust plugin instance
     inst->rustInstance = beamer_au_create_instance();
     if (!inst->rustInstance) {
-        return kAudioUnitErr_FailedInitialization;
+        return BeamerAuv2OpenFailed(inst, kAudioUnitErr_FailedInitialization);
     }
     // Destroying the Rust instance in Close clears the callback before the
     // instance goes.
