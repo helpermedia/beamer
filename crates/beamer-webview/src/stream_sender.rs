@@ -171,8 +171,13 @@ impl<T: Copy + Serialize + Send + 'static> SenderEnd for StreamEnd<T> {
     }
 
     fn page_loaded(&mut self) {
-        // A stream starts from the page's first tick: what was pushed
-        // before it reached no page.
+        // A stream starts with the page. No tick takes values while a page
+        // loads, so what was pushed meanwhile is old by now: skip it, so the
+        // first tick does not deliver a burst of it and the ring has room.
+        if let Some(ring) = self.ring.upgrade() {
+            let write = ring.write.load(Ordering::Acquire);
+            ring.read.store(write, Ordering::Release);
+        }
     }
 
     fn deliver(&mut self, script: &mut String) {
@@ -339,6 +344,23 @@ mod tests {
         assert_eq!(
             events.take_script().as_deref(),
             Some("window.__BEAMER__._onEvent(\"history\",[2]);")
+        );
+    }
+
+    #[test]
+    fn test_values_pushed_while_the_page_loads_are_skipped() {
+        let events = open_queue();
+        let mut history = events.stream_sender("history", 2);
+
+        // The page goes away and loads again: no tick takes values meanwhile,
+        // the ring fills up.
+        assert_eq!(history.push_slice(&[1u8, 2, 3]), 2);
+        events.page_loaded();
+        assert_eq!(events.take_script(), None);
+        assert_eq!(history.push_slice(&[4, 5]), 2);
+        assert_eq!(
+            events.take_script().as_deref(),
+            Some("window.__BEAMER__._onEvent(\"history\",[4,5]);")
         );
     }
 

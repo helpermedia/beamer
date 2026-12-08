@@ -231,8 +231,12 @@ fn test_au_delivers_the_queue_of_its_instance() {
         Some(r#"window.__BEAMER__._onResult(2,{"err":"unknown method: getInfo"});"#)
     );
 
+    // Until the next page loaded no frame goes out. The events wait for
+    // it.
     event("ready", &events).emit(&"now");
     event("count", &events).emit(&2);
+    assert_eq!(text(beamer_au_editor_sync_frame_script(editor)), None);
+    text(beamer_au_editor_sync_init_script(editor, c"auv2".as_ptr(), false)).expect("init");
     assert_eq!(
         text(beamer_au_editor_sync_frame_script(editor)).as_deref(),
         Some(
@@ -247,6 +251,7 @@ fn test_au_delivers_the_queue_of_its_instance() {
     beamer_au_editor_sync_close(editor);
     event("between", &events).emit(&3);
     let editor = beamer_au_editor_sync_open(instance);
+    text(beamer_au_editor_sync_init_script(editor, c"auv2".as_ptr(), false)).expect("init");
     let first = text(beamer_au_editor_sync_frame_script(editor)).expect("a first frame");
     assert!(!first.contains("between"));
 

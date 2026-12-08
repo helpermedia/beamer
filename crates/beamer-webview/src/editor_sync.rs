@@ -6,6 +6,9 @@
 //! wrapper asks it for a script that brings the web UI up to date: the
 //! parameters and `State` fields that changed since the last frame and the
 //! events the plugin emitted. The wrapper runs the script in the WebView.
+//! The frames start with the init script of a loaded page. Before it and
+//! from the page going away until the next one loaded there is no runtime
+//! to call: a frame sends nothing then and the changes and events wait.
 //!
 //! The scripts call the JavaScript runtime of the WebView
 //! (`window.__BEAMER__`, in `beamer_runtime.js` of this crate). Every
@@ -115,6 +118,9 @@ pub struct EditorSync {
     notes_played: bool,
     /// Whether notes the plugin cannot take were reported already.
     reported_notes: bool,
+    /// Whether the page has the runtime with its first values: from the
+    /// init script until the page goes away. Frames wait for it.
+    page_ready: bool,
 }
 
 /// A `State` value above this size is reported once: it is serialized and
@@ -155,6 +161,7 @@ impl EditorSync {
             notes,
             notes_played: false,
             reported_notes: false,
+            page_ready: false,
         }
     }
 
@@ -169,6 +176,7 @@ impl EditorSync {
         if let Some(events) = &self.events {
             events.page_loaded();
         }
+        self.page_ready = true;
 
         let parameters = parameters_to_init_json(self.model.parameter_store());
         let format = json_string(plugin_format);
@@ -196,11 +204,18 @@ impl EditorSync {
     }
 
     /// The script of one frame: the parameters that changed since the last
-    /// frame, then the events that wait. `None` when nothing changed.
+    /// frame, then the events that wait. `None` when nothing changed. Also
+    /// `None` while the page has no runtime to call: before the init
+    /// script, or after the page went away until the next one loaded.
     pub fn frame_script(&mut self) -> Option<String> {
-        // The note-offs that did not fit last time.
+        // The note-offs that did not fit last time, also while the page is
+        // away: the notes it left on end.
         if let Some(notes) = &self.notes {
             notes.flush();
+        }
+        // A script now would fail and take the events with it.
+        if !self.page_ready {
+            return None;
         }
 
         let mut script = String::new();
@@ -310,7 +325,9 @@ impl EditorSync {
     /// The page goes away, as the editor closes, the page loads again or
     /// its process ends: end in the host the gestures it began and did not
     /// end. End the notes it left on as well. Their ends will not come.
+    /// Frames wait for the init script of the next page.
     pub fn page_gone(&mut self, host: &mut dyn HostEdits) {
+        self.page_ready = false;
         while let Some(id) = self.open_gestures.pop() {
             host.end_gesture(id);
         }
@@ -709,9 +726,11 @@ mod tests {
         sync.handle_message(json.as_bytes(), host)
     }
 
+    /// A sync of two parameters whose page loaded.
     fn sync() -> (Arc<TwoParameters>, EditorSync) {
         let parameters = Arc::new(TwoParameters::new());
-        let sync = EditorSync::open(Arc::clone(&parameters) as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
+        let mut sync = EditorSync::open(Arc::clone(&parameters) as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
+        sync.init_script("vst3", false);
         (parameters, sync)
     }
 
@@ -927,6 +946,7 @@ mod tests {
         let parameters = Arc::new(TwoParameters::new());
         parameters.set_normalized(10, f64::NAN);
         let mut sync = EditorSync::open(parameters as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
+        sync.init_script("vst3", false);
 
         let script = sync.frame_script().expect("a first frame");
         assert!(script.contains("10:[null,null,"));
@@ -947,6 +967,7 @@ mod tests {
         events.claim();
         let parameters = Arc::new(TwoParameters::new());
         let mut sync = EditorSync::open(parameters as Arc<dyn SharedModel>, no_dispatch(), Some(events.clone()), None, MiddleC::C3);
+        sync.init_script("vst3", false);
 
         events.emit("tick", &1);
         let script = sync.frame_script().expect("a first frame");
@@ -967,10 +988,8 @@ mod tests {
         let mut levels = events.value_sender("levels", [0.0f32; 2]);
         levels.send(&[0.5, 0.25]);
 
-        // The editor ticks before its page loaded: that value reaches
-        // nothing.
+        // The editor ticks before its page loaded: nothing goes out.
         let mut sync = EditorSync::open(Arc::new(NoParameters), no_dispatch(), Some(events.clone()), None, MiddleC::C3);
-        assert!(sync.frame_script().is_some());
         assert_eq!(sync.frame_script(), None);
 
         // The page loaded: the value sent before goes out again.
@@ -993,12 +1012,40 @@ mod tests {
     }
 
     #[test]
+    fn test_frames_wait_for_the_page_and_keep_its_events() {
+        let events = WebViewEventQueue::new();
+        events.claim();
+        let mut sync = EditorSync::open(Arc::new(NoParameters), no_dispatch(), Some(events.clone()), None, MiddleC::C3);
+
+        // Before the page loaded no frame goes out: the event waits.
+        events.emit("early", &1);
+        assert_eq!(sync.frame_script(), None);
+        sync.init_script("vst3", false);
+        assert_eq!(
+            sync.frame_script().as_deref(),
+            Some("window.__BEAMER__._onEvent(\"early\",1);")
+        );
+
+        // The page goes away and loads again: the event of the time
+        // between reaches the new page.
+        sync.page_gone(&mut RecordingHost::default());
+        events.emit("between", &2);
+        assert_eq!(sync.frame_script(), None);
+        sync.init_script("vst3", false);
+        assert_eq!(
+            sync.frame_script().as_deref(),
+            Some("window.__BEAMER__._onEvent(\"between\",2);")
+        );
+    }
+
+    #[test]
     fn test_events_reach_the_editor_only_while_it_is_open() {
         let events = WebViewEventQueue::new();
         events.claim();
 
         events.emit("before", &1);
         let mut first = EditorSync::open(Arc::new(NoParameters), no_dispatch(), Some(events.clone()), None, MiddleC::C3);
+        first.init_script("vst3", false);
         assert_eq!(first.frame_script(), None);
 
         // A second editor of the same plugin keeps the queue open.
@@ -1170,8 +1217,8 @@ mod tests {
     #[test]
     fn test_state_changes_before_the_page_loaded_are_in_the_init_script() {
         let (states, mut sync) = state_sync();
-        // A frame before the page loaded, then a change.
-        sync.frame_script();
+        // A frame before the page loaded sends nothing, then a change.
+        assert_eq!(sync.frame_script(), None);
         states.zoom.set(5);
 
         let init = sync.init_script("vst3", false);

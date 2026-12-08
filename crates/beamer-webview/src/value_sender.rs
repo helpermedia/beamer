@@ -291,7 +291,7 @@ mod tests {
         // Sent while no editor is open: kept for the one that opens.
         level.send(&7);
         events.editor_opened();
-        // The first tick may come before the page loaded and reach nothing.
+        // A take before the page loaded reaches no page.
         assert!(events.take_script().is_some());
         events.page_loaded();
         assert_eq!(

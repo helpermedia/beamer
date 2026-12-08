@@ -3355,7 +3355,9 @@ pub extern "C" fn beamer_au_editor_sync_init_script(
 /// frame, then the events the plugin emitted.
 ///
 /// Returns a heap-allocated null-terminated C string that the caller must
-/// free with `beamer_au_free_string`, or null when nothing changed.
+/// free with `beamer_au_free_string`, or null when nothing changed. Also
+/// null while the page has no runtime: before the init script and after
+/// `beamer_au_editor_sync_page_gone` until the next one.
 ///
 /// # Safety
 ///

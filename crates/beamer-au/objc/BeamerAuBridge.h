@@ -1203,7 +1203,9 @@ char* _Nullable beamer_au_editor_sync_init_script(BeamerAuEditorSyncHandle _Null
  * Thread Safety: Main thread.
  *
  * @param sync Handle from beamer_au_editor_sync_open, or NULL.
- * @return JavaScript to evaluate, or NULL when nothing changed. Caller must
+ * @return JavaScript to evaluate, or NULL when nothing changed. Also NULL
+ *         while the page has no runtime: before the init script and after
+ *         beamer_au_editor_sync_page_gone until the next one. Caller must
  *         free with beamer_au_free_string.
  */
 char* _Nullable beamer_au_editor_sync_frame_script(BeamerAuEditorSyncHandle _Nullable sync);

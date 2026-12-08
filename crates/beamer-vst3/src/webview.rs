@@ -690,6 +690,13 @@ mod tests {
         ipc.sync.as_mut().and_then(EditorSync::frame_script)
     }
 
+    /// The page of the view loaded: it gets its init script.
+    fn load(ipc: &mut IpcContext) {
+        if let Some(sync) = ipc.sync.as_mut() {
+            sync.init_script("vst3", false);
+        }
+    }
+
     /// An event of the plugin named `name`, connected to `events` as
     /// `#[beamer::model]` connects a declared one.
     fn event(name: &str, events: &WebViewEventQueue) -> beamer_webview::WebViewEvent<i32> {
@@ -707,8 +714,9 @@ mod tests {
         event("before", &events).emit(&1);
         assert_eq!(frame(&mut ipc), None);
 
-        // attached(), then a timer tick.
+        // attached(), the page loaded, then a timer tick.
         ipc.open_sync();
+        load(&mut ipc);
         event("open", &events).emit(&2);
         assert_eq!(
             frame(&mut ipc).as_deref(),
@@ -724,6 +732,7 @@ mod tests {
         // A second view of the same plugin was not closed by the first.
         let mut second = context(Some(events.clone()));
         second.open_sync();
+        load(&mut second);
         ipc.open_sync();
         ipc.sync = None;
         event("second", &events).emit(&4);
