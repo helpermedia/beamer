@@ -169,6 +169,34 @@ test("a press on the thumb grabs it where it is pressed", () => {
   expect(runtime.calls).toEqual(["begin gain", "set gain 0.625", "end gain"]);
 });
 
+test("a press within a pixel of the thumb grabs it, further out it brings the thumb", () => {
+  const runtime = setup();
+  const upright = slider();
+  // A thumb of 20 pixels at 0.5: from 40 to 60.
+  attachSlider(upright, parameter("gain"), { thumbLength: 0.2 });
+  // Under a pixel below its end, as a rounded drawing can put it: a grab.
+  pointer(upright, "pointerdown", { clientX: 10, clientY: 60.75 });
+  pointer(upright, "pointermove", { clientX: 10, clientY: 50.75 });
+  pointer(upright, "pointerup");
+  expect(runtime.calls).toEqual(["begin gain", "set gain 0.625", "end gain"]);
+  // Two pixels beside it the thumb comes to the pointer.
+  runtime.push("gain", 0.5);
+  runtime.calls.length = 0;
+  pointer(upright, "pointerdown", { clientX: 10, clientY: 62 });
+  pointer(upright, "pointerup");
+  expect(runtime.calls).toEqual(["begin gain", "set gain 0.35", "end gain"]);
+});
+
+test("without a thumb a press a pixel beside the value sets it", () => {
+  const runtime = setup();
+  const upright = slider();
+  attachSlider(upright, parameter("gain"));
+  // The value 0.5 is at 50; 49 is a hundredth higher.
+  pointer(upright, "pointerdown", { clientX: 10, clientY: 49 });
+  pointer(upright, "pointerup");
+  expect(runtime.calls).toEqual(["begin gain", "set gain 0.51", "end gain"]);
+});
+
 test("dialAngle points along the arc", () => {
   expect(dialAngle(0)).toBe(135);
   expect(dialAngle(1)).toBe(405);

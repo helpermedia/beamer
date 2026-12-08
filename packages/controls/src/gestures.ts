@@ -303,11 +303,19 @@ export function attachGestures(
     const part = (vertical ? box.bottom - event.clientY : event.clientX - box.left) / length;
     return valueAtThumbPosition(part, track.thumbLength) ?? null;
   };
-  // Half the thumb's length in positions along the track.
-  const thumbHalf = (): number => {
+  // How far from the thumb's center a press still grabs it, in positions
+  // along the track: half the thumb's length and one CSS pixel. A drawing
+  // rounds where the thumb is and WebKit can report the pointer in whole
+  // CSS pixels, so a press on the thumb's outermost pixel can land just
+  // beside it. The pixel turns that press into a grab instead of a jump.
+  // Without a thumb there is no edge to miss: a press sets the value.
+  const thumbReach = (): number => {
     if (!track) return 0;
+    const box = element.getBoundingClientRect();
+    const length = track.orientation === "vertical" ? box.height : box.width;
     const thumb = thumbPart(track.thumbLength);
-    return thumb >= 1 ? 0 : thumb / 2 / (1 - thumb);
+    if (thumb <= 0 || thumb >= 1 || !(length > 0)) return 0;
+    return (thumb / 2 + 1 / length) / (1 - thumb);
   };
   const endDrag = () => {
     if (!drag) return;
@@ -376,7 +384,7 @@ export function attachGestures(
       // A press on the thumb grabs it where it is pressed, a press beside
       // it on the track brings the thumb's center to the pointer.
       const value = target.get();
-      const onThumb = Math.abs(position - value) <= thumbHalf();
+      const onThumb = Math.abs(position - value) <= thumbReach();
       const offset = onThumb ? position - value : 0;
       const pressed = Math.min(1, Math.max(0, position - offset));
       drag = { pointerId: event.pointerId, kind: "track", offset, value: pressed, lastPosition: position };
