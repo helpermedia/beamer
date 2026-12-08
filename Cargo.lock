@@ -79,6 +79,7 @@ dependencies = [
  "serde_derive_internals",
  "syn 3.0.6",
  "toml",
+ "unicode-ident",
 ]
 
 [[package]]

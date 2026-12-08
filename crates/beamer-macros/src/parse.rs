@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Field, Fields, LitStr};
 
 use beamer_utils::fnv1a_32;
 use crate::ir::{
-    FieldIR, NestedFieldIR, ParameterAttributes, ParameterDefault, ParameterFieldIR, ParameterKind, ParameterType,
+    flat_group_const_name, FieldIR, NestedFieldIR, ParameterAttributes, ParameterDefault, ParameterFieldIR, ParameterKind, ParameterType,
     ModelIR, RangeSpec, SmoothingSpec, SmoothingStyle, StateFieldIR, WebViewFieldIR, WebViewFieldKind,
 };
 use crate::range_eval;
@@ -334,7 +334,20 @@ fn parse_parameter_field(field: &Field, attr: &syn::Attribute) -> syn::Result<Pa
             Ok(())
         } else if meta.path.is_ident("group") {
             let value: syn::LitStr = meta.value()?.parse()?;
-            attributes.group = Some(value.value());
+            let group = value.value();
+            if group.trim().is_empty() {
+                return Err(syn::Error::new_spanned(&value, "a group name cannot be empty or blank"));
+            }
+            if flat_group_const_name(&group).is_none() {
+                return Err(syn::Error::new_spanned(
+                    &value,
+                    format!(
+                        "the group \"{group}\" needs a letter or digit: \
+                         its constant `PARAMETER_GROUP_...` is named after them"
+                    ),
+                ));
+            }
+            attributes.group = Some(group);
             Ok(())
         } else if meta.path.is_ident("step") {
             let expr: syn::Expr = meta.value()?.parse()?;
@@ -540,6 +553,9 @@ fn parse_nested_field(field: &Field, attr: &syn::Attribute) -> syn::Result<Neste
     attr.parse_nested_meta(|meta| {
         if meta.path.is_ident("group") {
             let value: syn::LitStr = meta.value()?.parse()?;
+            if value.value().trim().is_empty() {
+                return Err(syn::Error::new_spanned(&value, "a group name cannot be empty or blank"));
+            }
             group_name = Some(value.value());
             Ok(())
         } else {

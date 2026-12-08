@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::ir::{FieldIR, ParameterDefault, ParameterFieldIR, ParameterKind, ParameterType, ModelIR};
+use crate::ir::{flat_group_const_name, FieldIR, ParameterDefault, ParameterFieldIR, ParameterKind, ParameterType, ModelIR};
 
 /// Validate the IR for semantic correctness.
 pub fn validate(ir: &ModelIR) -> syn::Result<()> {
@@ -13,6 +13,7 @@ pub fn validate(ir: &ModelIR) -> syn::Result<()> {
     check_one_event_queue(ir)?;
     check_no_hash_collisions(ir)?;
     check_no_group_id_collisions(ir)?;
+    check_unique_group_const_names(ir)?;
     validate_parameter_attributes(ir)?;
     Ok(())
 }
@@ -177,6 +178,37 @@ fn check_no_group_id_collisions(ir: &ModelIR) -> syn::Result<()> {
         seen.insert(id, label);
     }
 
+    Ok(())
+}
+
+/// Check that no two flat groups give the same constant name, as "My Group"
+/// and "my_group" do (`PARAMETER_GROUP_MY_GROUP`).
+fn check_unique_group_const_names(ir: &ModelIR) -> syn::Result<()> {
+    let mut seen: HashMap<String, &str> = HashMap::new();
+    for parameter in ir.parameter_fields() {
+        let Some(group) = &parameter.attributes.group else {
+            continue;
+        };
+        // The parser refuses a group without a constant name.
+        let Some(const_name) = flat_group_const_name(group) else {
+            continue;
+        };
+        match seen.get(&const_name) {
+            Some(first) if *first != group.as_str() => {
+                return Err(syn::Error::new(
+                    parameter.span,
+                    format!(
+                        "the groups \"{first}\" and \"{group}\" both give the constant `{const_name}`. \
+                         Rename one of them."
+                    ),
+                ));
+            }
+            Some(_) => {}
+            None => {
+                seen.insert(const_name, group);
+            }
+        }
+    }
     Ok(())
 }
 

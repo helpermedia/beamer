@@ -398,3 +398,54 @@ impl ModelIR {
         groups
     }
 }
+
+/// The name of the constant that holds the id of a flat group:
+/// `PARAMETER_GROUP_` and the group's name in capitals. Letters and digits
+/// a Rust identifier may hold are kept. Every run of other characters
+/// becomes one underscore, none at the start or the end. "Amp & Filter"
+/// gives `PARAMETER_GROUP_AMP_FILTER`, "Égaliseur"
+/// `PARAMETER_GROUP_ÉGALISEUR`. `None` when the name has no letter or
+/// digit.
+pub fn flat_group_const_name(group_name: &str) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for c in group_name.chars().flat_map(char::to_uppercase) {
+        if c.is_alphanumeric() && unicode_ident::is_xid_continue(c) {
+            word.push(c);
+        } else if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    if words.is_empty() {
+        None
+    } else {
+        Some(format!("PARAMETER_GROUP_{}", words.join("_")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_flat_group_const_name() {
+        assert_eq!(flat_group_const_name("Filter").as_deref(), Some("PARAMETER_GROUP_FILTER"));
+        assert_eq!(flat_group_const_name("Amp Envelope").as_deref(), Some("PARAMETER_GROUP_AMP_ENVELOPE"));
+        assert_eq!(flat_group_const_name("Amp & Filter").as_deref(), Some("PARAMETER_GROUP_AMP_FILTER"));
+        assert_eq!(flat_group_const_name(" (Osc 2) ").as_deref(), Some("PARAMETER_GROUP_OSC_2"));
+        assert_eq!(flat_group_const_name("my_group").as_deref(), Some("PARAMETER_GROUP_MY_GROUP"));
+        assert_eq!(flat_group_const_name("2nd").as_deref(), Some("PARAMETER_GROUP_2ND"));
+        assert_eq!(flat_group_const_name("Égaliseur").as_deref(), Some("PARAMETER_GROUP_ÉGALISEUR"));
+        assert_eq!(flat_group_const_name("Größe").as_deref(), Some("PARAMETER_GROUP_GRÖSSE"));
+        assert_eq!(flat_group_const_name("Фильтр").as_deref(), Some("PARAMETER_GROUP_ФИЛЬТР"));
+        assert_eq!(flat_group_const_name("音量").as_deref(), Some("PARAMETER_GROUP_音量"));
+        // "²" is a digit to Unicode but cannot stand in an identifier.
+        assert_eq!(flat_group_const_name("Mix²").as_deref(), Some("PARAMETER_GROUP_MIX"));
+        assert_eq!(flat_group_const_name(""), None);
+        assert_eq!(flat_group_const_name(" & "), None);
+        assert_eq!(flat_group_const_name("½"), None);
+    }
+}

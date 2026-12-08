@@ -51,10 +51,10 @@ fn generate_group_consts(ir: &ModelIR) -> TokenStream {
     let flat_group_consts: Vec<TokenStream> = flat_groups
         .iter()
         .map(|group_name| {
-            // Convert the group name to an uppercase const name: "Filter" becomes
-            // "PARAMETER_GROUP_FILTER".
+            // "Filter" gives `PARAMETER_GROUP_FILTER`. The parser refuses a
+            // name without one.
             let const_name = syn::Ident::new(
-                &format!("PARAMETER_GROUP_{}", group_name.to_uppercase().replace(' ', "_")),
+                &crate::ir::flat_group_const_name(group_name).expect("a constant name"),
                 proc_macro2::Span::call_site(),
             );
             let group_id = group_id_expr(group_name);

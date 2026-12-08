@@ -194,3 +194,24 @@ fn test_note_numbers_follow_middle_c_also_in_nested_groups() {
     // Other formatters stay as they are.
     assert_eq!(model.transpose.display_normalized(model.transpose.get_normalized()), "0");
 }
+
+// Flat groups whose names are no identifiers, as in a plugin's own
+// language.
+#[beamer::model]
+struct NamedGroupsModel {
+    #[parameter(id = "cutoff", name = "Cutoff", default = 0.5, range = 0.0..=1.0, group = "Amp & Filter")]
+    cutoff: FloatParameter,
+    #[parameter(id = "low", name = "Low", default = 0.5, range = 0.0..=1.0, group = "Égaliseur")]
+    low: FloatParameter,
+    #[parameter(id = "drive", name = "Drive", default = 0.5, range = 0.0..=1.0, group = "Фильтр")]
+    drive: FloatParameter,
+}
+
+#[test]
+fn test_group_constants_of_names_that_are_no_identifiers() {
+    use beamer::core::parameter_groups::group_id;
+
+    assert_eq!(NamedGroupsModel::PARAMETER_GROUP_AMP_FILTER, group_id("Amp & Filter"));
+    assert_eq!(NamedGroupsModel::PARAMETER_GROUP_ÉGALISEUR, group_id("Égaliseur"));
+    assert_eq!(NamedGroupsModel::PARAMETER_GROUP_ФИЛЬТР, group_id("Фильтр"));
+}

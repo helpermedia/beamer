@@ -240,4 +240,71 @@ mod tests {
 
         assert!(generate(Kind::Model, quote!(no_default), &input).is_ok());
     }
+
+    /// The error of `#[beamer::model]` on the struct.
+    fn model_error(input: DeriveInput) -> String {
+        generate(Kind::Model, quote!(), &input).expect_err("an error").to_string()
+    }
+
+    #[test]
+    fn test_flat_group_names_give_constants() {
+        let input: DeriveInput = syn::parse_quote! {
+            struct Model {
+                #[parameter(id = "cutoff", name = "Cutoff", default = 0.5, range = 0.0..=1.0, group = "Amp & Filter")]
+                cutoff: FloatParameter,
+                #[parameter(id = "reso", name = "Resonance", default = 0.5, range = 0.0..=1.0, group = "Amp & Filter")]
+                reso: FloatParameter,
+            }
+        };
+        let tokens = generate(Kind::Model, quote!(), &input).expect("no error").to_string();
+        assert!(tokens.contains("PARAMETER_GROUP_AMP_FILTER"));
+    }
+
+    #[test]
+    fn test_empty_group_name_is_an_error() {
+        let flat = model_error(syn::parse_quote! {
+            struct Model {
+                #[parameter(id = "gain", name = "Gain", default = 0.5, range = 0.0..=1.0, group = "")]
+                gain: FloatParameter,
+            }
+        });
+        assert_eq!(flat, "a group name cannot be empty or blank");
+
+        let nested = model_error(syn::parse_quote! {
+            struct Model {
+                #[nested(group = " ")]
+                layer: LayerGroup,
+            }
+        });
+        assert_eq!(nested, "a group name cannot be empty or blank");
+    }
+
+    #[test]
+    fn test_group_name_without_letters_is_an_error() {
+        let error = model_error(syn::parse_quote! {
+            struct Model {
+                #[parameter(id = "gain", name = "Gain", default = 0.5, range = 0.0..=1.0, group = " & ")]
+                gain: FloatParameter,
+            }
+        });
+        assert!(error.starts_with("the group \" & \" needs a letter or digit"), "{error}");
+    }
+
+    #[test]
+    fn test_group_names_with_one_constant_are_an_error() {
+        let error = model_error(syn::parse_quote! {
+            struct Model {
+                #[parameter(id = "a", name = "A", default = 0.5, range = 0.0..=1.0, group = "My Group")]
+                a: FloatParameter,
+                #[parameter(id = "b", name = "B", default = 0.5, range = 0.0..=1.0, group = "My Group")]
+                b: FloatParameter,
+                #[parameter(id = "c", name = "C", default = 0.5, range = 0.0..=1.0, group = "my_group")]
+                c: FloatParameter,
+            }
+        });
+        assert!(
+            error.starts_with("the groups \"My Group\" and \"my_group\" both give the constant `PARAMETER_GROUP_MY_GROUP`"),
+            "{error}"
+        );
+    }
 }
