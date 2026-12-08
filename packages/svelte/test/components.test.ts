@@ -25,6 +25,7 @@ const { default: Field } = await import("./fixtures/Field.svelte");
 const { default: StoreText } = await import("./fixtures/StoreText.svelte");
 const { default: ViewFields } = await import("./fixtures/ViewFields.svelte");
 const { default: ViewList } = await import("./fixtures/ViewList.svelte");
+const { default: ResetList, resetList } = await import("./fixtures/ResetList.svelte");
 
 // The parameters of the stand-in runtime: a percentage and three choices.
 const PARAMETERS = [
@@ -137,6 +138,32 @@ test("a new drag function is called on the next move without attaching again", (
   element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 2, button: 0, clientX: 30 }));
   element.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 2 }));
   expect(picked).toEqual(["first", "second"]);
+});
+
+test("a dial and a slider without a wheel cap take a whole wheel event", () => {
+  for (const drawing of [DialDrawing, SliderDrawing]) {
+    const host = install();
+    const target = render(drawing, { parameter: parameter("mix"), record: () => {}, wheelCap: Infinity });
+    const start = parameter("mix").get();
+    target.firstElementChild!.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, cancelable: true }));
+    // 40 pixels of 1/200 each, not the 10 of the default cap.
+    expect(host.calls[0]).toBe("begin mix");
+    expect(Number(host.calls[1].slice("set mix ".length)) - start).toBeCloseTo(0.2);
+    unmountAll();
+  }
+});
+
+test("a list of reset gestures changed in place reaches the dial", () => {
+  const host = install();
+  const target = render(ResetList, { parameter: parameter("mix") });
+  const element = target.firstElementChild as HTMLElement;
+  element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  expect(host.calls).toEqual([]);
+  resetList.add("double-click");
+  flushSync();
+  // The dial attached again with the new list: a double click resets.
+  element.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  expect(host.calls).toEqual(["begin mix", "set mix 0.25", "end mix"]);
 });
 
 test("a changing style keeps the touch action the gestures need", () => {

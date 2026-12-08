@@ -12,7 +12,8 @@
   import { dialAngle } from "@helpermedia/beamer-controls";
   import type { DialDrag, DialOptions } from "@helpermedia/beamer-controls";
   import { dial } from "./attachments.js";
-  import type { EveryKeyOf, FunctionKeys, NoKeyLeft } from "./option-keys.js";
+  import type { EveryKeyOf, UncomparableKeys, NoKeyLeft } from "./option-keys.js";
+  import { keepSameOptions } from "./same-options.js";
   import { parameterView } from "./parameter-view.js";
   import type { DialState } from "./types.js";
 
@@ -49,12 +50,13 @@
   // The drag is picked for each press from the newest `drag`, so a new
   // function does not attach the dial again.
   const pickDrag = (event: PointerEvent): DialDrag => (typeof drag === "function" ? drag(event) : (drag ?? "vertical"));
-  // The other options are plain values, so their text tells a change from
-  // a new object or array with the same content.
+  // The other options are plain values, so their content tells a change
+  // from a new object or list with the same options.
   type OtherOptions = Omit<DialOptions, "drag">;
-  type _OthersPlain = NoKeyLeft<FunctionKeys<OtherOptions>>;
+  type _OthersPlain = NoKeyLeft<UncomparableKeys<OtherOptions>>;
+  const keepSame = keepSameOptions<OtherOptions>();
   const options = $derived(
-    JSON.stringify({
+    keepSame({
       arcStart,
       arcSweep,
       arcDeadZone,
@@ -67,7 +69,7 @@
       reset,
     } satisfies EveryKeyOf<OtherOptions>),
   );
-  const attach = $derived(dial(parameter, { ...(JSON.parse(options) as DialOptions), drag: pickDrag }));
+  const attach = $derived(dial(parameter, { ...options, drag: pickDrag }));
 </script>
 
 <!-- The gestures set `touch-action: none`; a `style` prop that changes would drop it. -->

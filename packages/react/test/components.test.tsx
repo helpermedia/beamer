@@ -417,6 +417,44 @@ test("a ref that is a new function on every render ends no drag", () => {
   unmount();
 });
 
+test("options with the same content end no drag, Infinity included", () => {
+  const { container, render, unmount } = mount();
+  const dial = () => <Dial parameter={parameter("mix")} drag="horizontal" reset={["ctrl-click"]} wheelCap={Infinity} />;
+  render(dial());
+  const element = container.firstElementChild as HTMLElement;
+  element.setPointerCapture = () => {};
+  act(() => {
+    element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX: 10 }));
+  });
+  // A new list with the same content: a dial that attached again would
+  // end the drag here.
+  render(dial());
+  act(() => {
+    element.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 30 }));
+    element.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+  });
+  expect(calls).toEqual(["begin", "set 0.6", "end"]);
+  unmount();
+});
+
+test("a dial and a slider without a wheel cap take a whole wheel event", () => {
+  const mix = parameter("mix");
+  const controls = [<Dial parameter={mix} wheelCap={Infinity} />, <Slider parameter={mix} wheelCap={Infinity} />];
+  for (const control of controls) {
+    const { container, render, unmount } = mount();
+    render(control);
+    const start = mix.get();
+    calls.length = 0;
+    act(() => {
+      container.firstElementChild!.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, cancelable: true }));
+    });
+    // 40 pixels of 1/200 each, not the 10 of the default cap.
+    expect(calls[0]).toBe("begin");
+    expect(Number(calls[1].slice("set ".length)) - start).toBeCloseTo(0.2);
+    unmount();
+  }
+});
+
 test("event props reach the element", () => {
   const seen: string[] = [];
   const { container, render, unmount } = mount();

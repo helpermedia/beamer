@@ -13,7 +13,8 @@
   import { thumbPosition } from "@helpermedia/beamer-controls";
   import type { SliderOptions } from "@helpermedia/beamer-controls";
   import { slider } from "./attachments.js";
-  import type { EveryKeyOf, FunctionKeys, NoKeyLeft } from "./option-keys.js";
+  import type { EveryKeyOf, UncomparableKeys, NoKeyLeft } from "./option-keys.js";
+  import { keepSameOptions } from "./same-options.js";
   import { parameterView } from "./parameter-view.js";
   import type { SliderState } from "./types.js";
 
@@ -45,11 +46,12 @@
   type _OptionsTaken = NoKeyLeft<Extract<keyof typeof rest, keyof SliderOptions>>;
 
   const view = $derived(parameterView(parameter));
-  // The options are plain values, so their text tells a change from a new
-  // object or array with the same content.
-  type _OptionsPlain = NoKeyLeft<FunctionKeys<SliderOptions>>;
+  // The options are plain values, so their content tells a change from a
+  // new object or list with the same options.
+  type _OptionsPlain = NoKeyLeft<UncomparableKeys<SliderOptions>>;
+  const keepSame = keepSameOptions<SliderOptions>();
   const options = $derived(
-    JSON.stringify({
+    keepSame({
       orientation,
       thumbLength,
       dragStep,
@@ -61,7 +63,7 @@
       reset,
     } satisfies EveryKeyOf<SliderOptions>),
   );
-  const attach = $derived(slider(parameter, JSON.parse(options) as SliderOptions));
+  const attach = $derived(slider(parameter, options));
 </script>
 
 <!-- The gestures set `touch-action: none`; a `style` prop that changes would drop it. -->

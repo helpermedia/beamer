@@ -15,7 +15,8 @@ import type {
 } from "@helpermedia/beamer-api";
 import { attachDial, attachRadioGroup, attachSelect, attachSlider, attachSwitch, attachTextField } from "@helpermedia/beamer-controls";
 import type { DialDrag, DialOptions, SelectOptions, SelectedIndex, SliderOptions, TextFieldOptions } from "@helpermedia/beamer-controls";
-import type { FunctionKeys, NoKeyLeft } from "./option-keys.js";
+import type { UncomparableKeys, NoKeyLeft } from "./option-keys.js";
+import { copyOptions, sameOptions } from "./same-options.js";
 
 /** A parameter as a component shows it, for one render. */
 export interface ParameterView {
@@ -140,17 +141,29 @@ function elementOf<E extends Element>(source: ElementSource<E>): E | null {
   return isRef(source) ? source.current : source;
 }
 
+// A copy of `options` (`copyOptions`), the copy of an earlier render while
+// the options are the same (`sameOptions`), so that an effect that depends
+// on it runs again only when an option changes. A change is kept in state
+// during the render, so React renders again at once with it.
+function useSameOptions<T extends object>(options: T): T {
+  const [kept, keep] = useState(() => copyOptions(options));
+  if (sameOptions(kept, options)) return kept;
+  const copy = copyOptions(options);
+  keep(copy);
+  return copy;
+}
+
 /** `useDial` for an element or, in the Dial component, the ref that holds it. */
 export function useDialControl(
   source: ElementSource<HTMLElement | SVGElement>,
   target: Parameter,
   options: DialOptions,
 ): void {
-  const { drag, ...others } = options;
-  // The other options are plain values, so their text tells a change from
-  // a new object with the same options.
-  type _OthersPlain = NoKeyLeft<FunctionKeys<typeof others>>;
-  const key = JSON.stringify(others);
+  const { drag, ...rest } = options;
+  // The other options are plain values, so their content tells a change
+  // from a new object with the same options.
+  type _OthersPlain = NoKeyLeft<UncomparableKeys<typeof rest>>;
+  const others = useSameOptions(rest);
   // The drag of the newest options, picked for each press.
   const pickDrag = useEffectEvent((event: PointerEvent): DialDrag => {
     return typeof drag === "function" ? drag(event) : (drag ?? "vertical");
@@ -158,8 +171,8 @@ export function useDialControl(
   useEffect(() => {
     const element = elementOf(source);
     if (!element) return;
-    return attachDial(element, target, { ...(JSON.parse(key) as DialOptions), drag: (event) => pickDrag(event) });
-  }, [source, target, key]);
+    return attachDial(element, target, { ...others, drag: (event) => pickDrag(event) });
+  }, [source, target, others]);
 }
 
 /**
@@ -184,15 +197,15 @@ export function useSliderControl(
   target: Parameter,
   options: SliderOptions,
 ): void {
-  // The options are plain values, so their text tells a change from a new
-  // object with the same options.
-  type _OptionsPlain = NoKeyLeft<FunctionKeys<typeof options>>;
-  const key = JSON.stringify(options);
+  // The options are plain values, so their content tells a change from a
+  // new object with the same options.
+  type _OptionsPlain = NoKeyLeft<UncomparableKeys<typeof options>>;
+  const kept = useSameOptions(options);
   useEffect(() => {
     const element = elementOf(source);
     if (!element) return;
-    return attachSlider(element, target, JSON.parse(key) as SliderOptions);
-  }, [source, target, key]);
+    return attachSlider(element, target, kept);
+  }, [source, target, kept]);
 }
 
 /**
@@ -292,18 +305,18 @@ export function useTextFieldControl(
   target: Parameter,
   options: TextFieldOptions,
 ): void {
-  const { text, ...others } = options;
-  // The other options are plain values, so their text tells a change from
-  // a new object with the same options.
-  type _OthersPlain = NoKeyLeft<FunctionKeys<typeof others>>;
-  const key = JSON.stringify(others);
+  const { text, ...rest } = options;
+  // The other options are plain values, so their content tells a change
+  // from a new object with the same options.
+  type _OthersPlain = NoKeyLeft<UncomparableKeys<typeof rest>>;
+  const others = useSameOptions(rest);
   // The text of the newest options.
   const shownText = useEffectEvent((shown: Parameter): string => text?.(shown) ?? shown.text());
   useEffect(() => {
     const input = elementOf(source);
     if (!input) return;
-    return attachTextField(input, target, { ...(JSON.parse(key) as TextFieldOptions), text: (shown) => shownText(shown) });
-  }, [source, target, key]);
+    return attachTextField(input, target, { ...others, text: (shown) => shownText(shown) });
+  }, [source, target, others]);
 }
 
 /**
