@@ -285,6 +285,7 @@ test("a switch flips with each click, one undo step each", () => {
   button.textContent = "Bypass";
   const detach = attachSwitch(button, parameter("bypass"));
   expect(button.getAttribute("role")).toBe("switch");
+  expect(button.getAttribute("tabindex")).toBe("0");
   expect(button.getAttribute("aria-checked")).toBe("false");
   expect(button.hasAttribute("aria-label")).toBe(false);
   button.click();
@@ -295,9 +296,20 @@ test("a switch flips with each click, one undo step each", () => {
   expect(button.getAttribute("aria-checked")).toBe("true");
   detach();
   expect(button.hasAttribute("role")).toBe(false);
+  expect(button.hasAttribute("tabindex")).toBe(false);
   expect(button.hasAttribute("aria-checked")).toBe(false);
   button.click();
   expect(runtime.calls).toHaveLength(6);
+});
+
+test("a switch keeps a tabindex of its own", () => {
+  setup();
+  const button = element("button");
+  button.setAttribute("tabindex", "-1");
+  const detach = attachSwitch(button, parameter("bypass"));
+  expect(button.getAttribute("tabindex")).toBe("-1");
+  detach();
+  expect(button.getAttribute("tabindex")).toBe("-1");
 });
 
 function radioButtons(group: HTMLElement, names: string[]) {

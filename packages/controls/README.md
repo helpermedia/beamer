@@ -38,7 +38,7 @@ a React effect, under the components of [`beamer-svelte`](../svelte) and
 | `attachSlider(element, parameter, options)` | A slider: a control along a line, upright or lying | The same and `aria-orientation` |
 | `thumbPosition(value, thumbLength)` | Nothing; where to draw a slider's thumb: its center as a part of the length from the low end | |
 | `dialAngle(value, arcStart, arcSweep)` | Nothing; where a dial points: degrees clockwise on screen from the right of its center | |
-| `attachSwitch(button, parameter)` | A switch for an on and off parameter | `role="switch"`, `aria-checked` |
+| `attachSwitch(button, parameter)` | A switch for an on and off parameter | `role="switch"`, `tabindex="0"`, `aria-checked` |
 | `attachRadioGroup(container, parameter)` | A radio group of its children, one per choice in order | `role="radiogroup"`, on each child `role="radio"`, `aria-checked` and a tabindex |
 | `attachSelect(container, target, options)` | A select: its first child a button that opens its second, a list of options | On the button `role="combobox"`, `aria-expanded`, `aria-controls` and `aria-activedescendant`, on the list `role="listbox"` and `popover="manual"`, on each option `role="option"` and `aria-selected` |
 | `attachTextField(input, parameter, options)` | The field that shows the value and takes a typed one | `readonly` while closed, `data-typing` while open |
