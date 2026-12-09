@@ -4182,8 +4182,9 @@ static void beamer_auv2_on_loaded(void* context) {
                                                  selector:@selector(applicationWillTerminate:)
                                                      name:NSApplicationWillTerminateNotification
                                                    object:nil];
-        // The first frame sends every parameter. Events the plugin emits
-        // from now on are kept for this editor.
+        // The init script of the page sends every parameter, a frame what
+        // changed since. Events the plugin emits from now on are kept for
+        // this editor.
         _sync = beamer_au_editor_sync_open(_rustInstance);
 
         // Start 60 Hz parameter sync timer.

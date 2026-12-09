@@ -8,10 +8,20 @@ use beamer_core::{ParameterId, ParameterStore};
 /// The init script of the editor sync hands it to the JavaScript runtime
 /// of a page that loaded.
 pub fn parameters_to_init_json(store: &dyn ParameterStore) -> String {
+    parameters_to_init_json_noting_values(store, &mut |_, _| {})
+}
+
+/// `parameters_to_init_json`, telling `note` the normalized value of each
+/// parameter as the dump holds it.
+pub(crate) fn parameters_to_init_json_noting_values(
+    store: &dyn ParameterStore,
+    note: &mut dyn FnMut(ParameterId, f64),
+) -> String {
     let entries: Vec<ParameterInitEntry> = (0..store.count())
         .filter_map(|i| {
             let info = store.info(i)?;
             let normalized = store.get_normalized(info.id);
+            note(info.id, normalized);
             Some(ParameterInitEntry {
                 id: info.id,
                 string_id: &info.string_id,

@@ -351,8 +351,9 @@ impl IPlugViewTrait for WebViewPlugView {
                 // Point the IPC context to the webview for evaluate_js calls.
                 ipc.webview = platform.as_ref().unwrap() as *const PlatformWebView;
 
-                // The first frame sends every parameter. Events the
-                // plugin emits from now on reach this editor.
+                // The init script of the page sends every parameter, a
+                // frame what changed since. Events the plugin emits from
+                // now on reach this editor.
                 ipc.open_sync();
 
                 // Start 60 Hz sync timer.

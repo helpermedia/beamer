@@ -193,11 +193,8 @@ fn test_au_delivers_the_queue_of_its_instance() {
          \"state\":{{\"zoom\":0}}}})"
     )));
 
-    // The first frame sends every parameter, then nothing changed.
-    assert_eq!(
-        text(beamer_au_editor_sync_frame_script(editor)),
-        Some(format!("window.__BEAMER__._onParameters({{{gain}:[0.0,0.0,\"0.00\"]}});"))
-    );
+    // The init script sent every parameter: nothing changed since.
+    assert!(init.contains(&format!("\"id\":{gain},")));
     assert_eq!(text(beamer_au_editor_sync_frame_script(editor)), None);
 
     // A value the web UI sets reaches the plugin and the host. It is
@@ -246,14 +243,13 @@ fn test_au_delivers_the_queue_of_its_instance() {
     );
     assert_eq!(text(beamer_au_editor_sync_frame_script(editor)), None);
 
-    // A closed editor gets nothing. The next one starts with the
-    // parameters.
+    // A closed editor gets nothing. The next one gets the parameters with
+    // its init script and not the event from between.
     beamer_au_editor_sync_close(editor);
     event("between", &events).emit(&3);
     let editor = beamer_au_editor_sync_open(instance);
     text(beamer_au_editor_sync_init_script(editor, c"auv2".as_ptr(), false)).expect("init");
-    let first = text(beamer_au_editor_sync_frame_script(editor)).expect("a first frame");
-    assert!(!first.contains("between"));
+    assert_eq!(text(beamer_au_editor_sync_frame_script(editor)), None);
 
     // A host may destroy the instance before the editor is gone.
     beamer_au_destroy_instance(instance);

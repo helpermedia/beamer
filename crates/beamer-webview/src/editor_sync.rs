@@ -49,7 +49,7 @@ use crate::editor_notes::EditorNotes;
 use crate::event_queue::WebViewEventQueue;
 use crate::message::PageMessage;
 use crate::model::WebViewDispatch;
-use crate::parameter_dump::parameters_to_init_json;
+use crate::parameter_dump::parameters_to_init_json_noting_values;
 
 /// The built-in invoke method that turns the text a user typed into a
 /// normalized value, with the parameter's own parser. It never reaches the
@@ -97,8 +97,9 @@ pub struct EditorSync {
     middle_c: MiddleC,
     /// The id of each parameter, in the order of `ParameterStore::info`,
     /// with the bits of the normalized value the web UI knows. `None` until
-    /// it was sent. The ids are taken once: listing the parameters by index
-    /// is slow. They stay the same for the life of the plugin.
+    /// the first init script sent it. The ids are taken once: listing the
+    /// parameters by index is slow. They stay the same for the life of the
+    /// plugin.
     last_values: Vec<(ParameterId, Option<u64>)>,
     /// The generation of the value of each `State` field the web UI got
     /// last, by path.
@@ -142,7 +143,7 @@ impl EditorSync {
         if let Some(events) = &events {
             events.editor_opened();
         }
-        // Nothing was sent yet, so the first frame sends every parameter.
+        // Nothing was sent yet: the init script sends every parameter.
         let parameters = model.parameter_store();
         let last_values = (0..parameters.count())
             .filter_map(|index| parameters.info(index))
@@ -178,7 +179,15 @@ impl EditorSync {
         }
         self.page_ready = true;
 
-        let parameters = parameters_to_init_json(self.model.parameter_store());
+        // The page gets every value with the init script, so a frame sends
+        // only what changes from now on: each value as the dump read it.
+        let mut sent: HashMap<ParameterId, u64> = HashMap::with_capacity(self.last_values.len());
+        let parameters = parameters_to_init_json_noting_values(self.model.parameter_store(), &mut |id, normalized| {
+            sent.insert(id, normalized.to_bits());
+        });
+        for (id, last) in self.last_values.iter_mut() {
+            *last = sent.get(id).copied();
+        }
         let format = json_string(plugin_format);
         // The system this library was compiled for, in Rust's own words:
         // "macos", "ios" or "windows" where there is a web view to send it
@@ -567,6 +576,7 @@ fn json_string(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::any::Any;
+    use std::collections::VecDeque;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Mutex;
 
@@ -582,6 +592,9 @@ mod tests {
     struct TwoParameters {
         infos: [ParameterInfo; 2],
         values: [AtomicU64; 2],
+        /// What the next reads of the second parameter return before its
+        /// value, as if another thread set it in between.
+        next_reads: Mutex<VecDeque<f64>>,
     }
 
     impl TwoParameters {
@@ -592,6 +605,7 @@ mod tests {
                     ParameterInfo::new(20, "Plain").with_string_id("plain"),
                 ],
                 values: [AtomicU64::new(0.5f64.to_bits()), AtomicU64::new(0.0f64.to_bits())],
+                next_reads: Mutex::new(VecDeque::new()),
             }
         }
 
@@ -614,6 +628,11 @@ mod tests {
         }
 
         fn get_normalized(&self, id: ParameterId) -> ParameterValue {
+            if id == 20 {
+                if let Some(value) = self.next_reads.lock().unwrap().pop_front() {
+                    return value;
+                }
+            }
             Self::index(id).map_or(0.0, |i| f64::from_bits(self.values[i].load(Ordering::Relaxed)))
         }
 
@@ -735,16 +754,13 @@ mod tests {
     }
 
     #[test]
-    fn test_first_frame_sends_every_parameter_then_only_changes() {
-        let (parameters, mut sync) = sync();
+    fn test_init_script_sends_every_parameter_frames_only_changes() {
+        let parameters = Arc::new(TwoParameters::new());
+        let mut sync = EditorSync::open(Arc::clone(&parameters) as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
+        let init = sync.init_script("vst3", false);
+        assert!(init.contains("\"id\":10,") && init.contains("\"id\":20,"));
 
-        assert_eq!(
-            sync.frame_script().as_deref(),
-            Some(
-                "window.__BEAMER__._onParameters({10:[0.5,1.0,\"say \\\"0.5\\\" \\\\ now\"],\
-                 20:[0.0,null,\"0\"]});"
-            )
-        );
+        // The page has every value: a frame does not send them again.
         assert_eq!(sync.frame_script(), None);
 
         parameters.set_normalized(20, 1.0);
@@ -794,7 +810,6 @@ mod tests {
     #[test]
     fn test_parameter_the_page_sets_reaches_the_plugin_and_the_host() {
         let (parameters, mut sync) = sync();
-        sync.frame_script();
         let mut host = RecordingHost::default();
 
         assert_eq!(
@@ -916,7 +931,6 @@ mod tests {
     #[test]
     fn test_value_the_ui_set_is_answered_and_not_sent_again() {
         let (parameters, mut sync) = sync();
-        sync.frame_script();
 
         // The web UI sets a value, the host changes it.
         parameters.set_normalized(10, 0.25);
@@ -931,7 +945,6 @@ mod tests {
     #[test]
     fn test_value_that_is_not_a_number_is_sent_once() {
         let (parameters, mut sync) = sync();
-        sync.frame_script();
 
         parameters.set_normalized(20, f64::NAN);
         assert_eq!(
@@ -942,14 +955,46 @@ mod tests {
     }
 
     #[test]
-    fn test_first_frame_sends_a_value_that_is_not_a_number() {
+    fn test_frames_start_from_the_values_the_init_script_sent() {
+        let parameters = Arc::new(TwoParameters::new());
+        let mut sync = EditorSync::open(Arc::clone(&parameters) as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
+        // The value changes while the init script is built and changes back
+        // (it holds 0): the dump reads 0, the next frame 0.75, then 0 again.
+        // Each frame compares with what the page got, so it ends with 0.
+        parameters.next_reads.lock().unwrap().extend([0.0, 0.75]);
+        let init = sync.init_script("vst3", false);
+        assert!(init.contains("\"stringId\":\"plain\"") && init.contains("\"value\":0.0,"));
+        assert_eq!(
+            sync.frame_script().as_deref(),
+            Some("window.__BEAMER__._onParameters({20:[0.75,null,\"0.75\"]});")
+        );
+        assert_eq!(
+            sync.frame_script().as_deref(),
+            Some("window.__BEAMER__._onParameters({20:[0.0,null,\"0\"]});")
+        );
+        assert_eq!(sync.frame_script(), None);
+    }
+
+    #[test]
+    fn test_a_page_loaded_again_gets_the_values_with_its_init_script() {
+        let (parameters, mut sync) = sync();
+        sync.page_gone(&mut RecordingHost::default());
+        parameters.set_normalized(20, 1.0);
+
+        let init = sync.init_script("vst3", false);
+        assert!(init.contains("\"value\":1.0,"));
+        assert_eq!(sync.frame_script(), None);
+    }
+
+    #[test]
+    fn test_value_that_is_not_a_number_at_load_is_not_sent_again() {
         let parameters = Arc::new(TwoParameters::new());
         parameters.set_normalized(10, f64::NAN);
         let mut sync = EditorSync::open(parameters as Arc<dyn SharedModel>, no_dispatch(), None, None, MiddleC::C3);
-        sync.init_script("vst3", false);
+        let init = sync.init_script("vst3", false);
+        assert!(init.contains("\"value\":null"));
 
-        let script = sync.frame_script().expect("a first frame");
-        assert!(script.contains("10:[null,null,"));
+        assert_eq!(sync.frame_script(), None);
     }
 
     #[test]
@@ -966,13 +1011,18 @@ mod tests {
         let events = WebViewEventQueue::new();
         events.claim();
         let parameters = Arc::new(TwoParameters::new());
-        let mut sync = EditorSync::open(parameters as Arc<dyn SharedModel>, no_dispatch(), Some(events.clone()), None, MiddleC::C3);
+        let mut sync = EditorSync::open(Arc::clone(&parameters) as Arc<dyn SharedModel>, no_dispatch(), Some(events.clone()), None, MiddleC::C3);
         sync.init_script("vst3", false);
 
         events.emit("tick", &1);
-        let script = sync.frame_script().expect("a first frame");
-        assert!(script.starts_with("window.__BEAMER__._onParameters({"));
-        assert!(script.ends_with("});window.__BEAMER__._onEvent(\"tick\",1);"));
+        parameters.set_normalized(20, 1.0);
+        assert_eq!(
+            sync.frame_script().as_deref(),
+            Some(
+                "window.__BEAMER__._onParameters({20:[1.0,null,\"1\"]});\
+                 window.__BEAMER__._onEvent(\"tick\",1);"
+            )
+        );
 
         events.emit("tock", &2);
         assert_eq!(

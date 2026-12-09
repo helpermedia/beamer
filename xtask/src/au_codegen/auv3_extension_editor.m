@@ -268,9 +268,9 @@ static void beamer_auv3_ext_on_loaded(void* context) {
 // or of a new audio unit, or with a message the page posts before that,
 // and never with a frame: the sync timer starts with the init dump. So the
 // values the page receives and the ones the sync counts as sent match. The
-// first frame sends every parameter. Events the plugin emits from now on
-// are kept for this editor. The gestures open on a previous audio unit end
-// with it: the host let it go.
+// init dump sends every parameter, a frame what changed since. Events the
+// plugin emits from now on are kept for this editor. The gestures open on
+// a previous audio unit end with it: the host let it go.
 - (void)_openSync {
     if (_sync && _syncWrapper == (__bridge const void*)_wrapper) return;
     beamer_au_ipc_close_sync(&_sync);

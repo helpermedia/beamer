@@ -2025,8 +2025,9 @@ static void beamer_auv3_on_loaded(void* context) {
     // of its superview before the WebView is built again.
     [self _fitEditorTo:container];
 
-    // The first frame sends every parameter. Events the plugin emits from
-    // now on are kept for this editor.
+    // The init script of the page sends every parameter, a frame what
+    // changed since. Events the plugin emits from now on are kept for this
+    // editor.
     _sync = beamer_au_editor_sync_open(_rustInstance);
 
     // Start 60 Hz parameter sync timer.

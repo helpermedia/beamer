@@ -719,7 +719,7 @@ window.__BEAMER__._onParameters({0: [0.72, -8.16, "-8.2"], 1: [0.35, -0.3, "L 30
 
 The runtime updates its internal map and fires all registered `parameters.on()` callbacks for the affected parameters. A value that is not a finite number arrives as `null`.
 
-Nothing counts as sent when an editor opens, so its first tick sends all values, covering any changes between the init dump and the first tick.
+The init dump counts as sent: a tick sends a parameter only when its value differs from the one the dump or an earlier tick gave the page.
 
 ### JS-to-Rust Flow
 
