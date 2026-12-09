@@ -6,6 +6,8 @@ plugin_code = "wvdm"
 vendor = "Beamer Framework"
 url = "https://github.com/helpermedia/beamer"
 email = "support@example.com"
-editor_size = [600, 400]
-editor_background_color = "#1a1a2e"
 log_level = "warn"
+
+[editor]
+size = [600, 400]
+background_color = "#1a1a2e"

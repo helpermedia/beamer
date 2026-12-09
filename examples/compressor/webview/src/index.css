@@ -30,7 +30,7 @@
 }
 
 /* The editor scales with its window. A wide window has the design of 760
-   x 428 pixels at a rem of 16 px (`editor_size` in Config.toml), a tall
+   x 428 pixels at a rem of 16 px (`editor.size` in Config.toml), a tall
    one the portrait design of 440 x 676 pixels (Tailwind's `portrait:`,
    the same media query). The rem follows the window by its width or its
    height, whichever leaves less room, so the panel keeps its proportions

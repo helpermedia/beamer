@@ -290,7 +290,7 @@ fn framework_info_plist(name: &str, bundle_id: &str, version: &str, system_keys:
 }
 
 /// Why the app asks for the microphone: the plugin's own words
-/// (`app_microphone_usage`), or a text that fits any plugin with an audio
+/// (`app.microphone_usage`), or a text that fits any plugin with an audio
 /// input.
 fn microphone_usage(plugin_name: &str, from_config: Option<&str>) -> String {
     match from_config {

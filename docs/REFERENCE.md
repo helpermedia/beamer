@@ -18,7 +18,9 @@ This document provides detailed API documentation for Beamer. For high-level arc
 
 ### Plugin Configuration
 
-Every plugin requires a `Config.toml` file in the crate root (next to `Cargo.toml`) containing format-agnostic metadata. This configuration is read at compile time by the `#[beamer::export]` macro and applies to all plugin formats (AU and VST3). A key that is not one of the fields below is a build error, so a misspelled key cannot leave its setting at the default unnoticed.
+Every plugin requires a `Config.toml` file in the crate root (next to `Cargo.toml`) containing format-agnostic metadata. This configuration is read at compile time by the `#[beamer::export]` macro and applies to all plugin formats (AU and VST3). A key that is not one of the keys below is a build error, so a misspelled key cannot leave its setting at the default unnoticed.
+
+The keys at the top level describe the plugin. The settings of a part of it each have a table: `[editor]`, `[midi]`, `[app]` and `[vst3]`. TOML reads every key after a table's header as part of that table, so the top-level keys come first. A top-level key written after a table is a build error that says where the key belongs. This reference names a key in a table by its path, such as `editor.size`. TOML reads `editor.size = [600, 400]` as `size` in the `[editor]` table, so a file may use either form.
 
 **Config.toml:**
 
@@ -33,54 +35,71 @@ url = "https://example.com"
 email = "support@example.com"
 log_level = "warn"
 
-# Optional: SysEx bytes one block holds in each direction
-# sysex_bytes_per_block = 65536
+# For a plugin with a web UI.
+[editor]
+size = [600, 400]
+background_color = "#1a1a2e"
 ```
 
-**Required Fields:**
+**Required keys:**
 
-| Field | Type | Description |
-|-------|------|-------------|
+| Key | Type | Description |
+|-----|------|-------------|
 | `name` | String | Plugin name displayed in DAW |
 | `category` | String | Plugin type: `"effect"`, `"instrument"`, `"midi_effect"` or `"generator"` |
 | `manufacturer_code` | String | 4-character manufacturer code (e.g., `"Myco"`) |
 | `plugin_code` | String | 4-character plugin code (e.g., `"mypg"`) |
 
-**Optional Fields:**
+**Optional keys at the top level:**
 
-| Field | Type | Description |
-|-------|------|-------------|
+| Key | Type | Description |
+|-----|------|-------------|
 | `vendor` | String | Company/developer name |
 | `url` | String | Vendor website |
 | `email` | String | Support email |
 | `subcategories` | Array | Subcategory strings for DAW browser organization (e.g., `["dynamics", "eq"]`) |
-| `midi_input` | Boolean | Whether the plugin receives MIDI (default: `true` for instruments and MIDI effects, `false` otherwise). An effect with MIDI input is a music effect in AU (see [AU Component Types](#au-component-types)). A MIDI effect always has MIDI input, a generator never |
-| `midi_output` | Boolean | Whether the plugin sends MIDI (default: `true` for MIDI effects, `false` otherwise) |
-| `midi_protocol` | String | The MIDI protocol an Audio Unit with MIDI input asks the host for: `"1.0"` (default) or `"2.0"` (see [MIDI Input](#midi-input)). Needs MIDI input |
-| `editor_size` | Array | Initial editor size as `[width, height]` in pixels; a VST3 host cannot make the editor smaller. Required for a plugin with a web UI, which the macro finds in `webview/` or at `BEAMER_DEV_URL` (see [WEBVIEW.md](WEBVIEW.md#asset-embedding)); ignored without one |
-| `editor_background_color` | String | Hex color (e.g. `"#1a1a2e"`) painted on the parent view behind the WebView while content loads |
-| `vst3_id` | String | Override auto-derived VST3 UUID (format: `"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"`) |
 | `sample_accurate_automation` | Boolean | Apply host parameter changes within a block instead of before it, by running a block as sub-blocks (default: `false`, see [Sample-Accurate Automation](#sample-accurate-automation)) |
-| `middle_c` | String | The name of MIDI note 60 in note names (`kind = "note_number"` and `noteName()` in the web UI): `"C3"` (default, as in Logic, Cubase, Pro Tools, Ableton Live, Bitwig and Studio One) or `"C4"` (as in Reaper and scientific pitch notation) |
 | `log_level` | String | Log the framework's and the plugin's messages up to this level: `"error"`, `"warn"`, `"info"`, `"debug"` or `"trace"` (see [Logging](#logging)). Without it the plugin installs no logger |
-| `app_microphone_usage` | String | Why the plugin's own app (see [BUILDING.md](BUILDING.md)) asks for the microphone, as the system shows it in its question. Only for an effect. Without it the app says `<name> uses the microphone as its audio input.` |
-| `app_audio_output` | Boolean | Whether the plugin is heard in its own app (default: `true` for a plugin without an audio input, `false` for an effect, where a microphone next to a speaker feeds back). Off, the plugin still runs, so a tuner or an analyzer shows its input. Not for a MIDI effect, which has no audio |
-| `app_keeps_screen_on` | Boolean | Whether the screen stays on while the plugin's own app shows (default: `false`) |
 
-**Advanced Optional Fields:**
+**`[editor]`:** the editor of a plugin with a web UI (see [WEBVIEW.md](WEBVIEW.md#configuration)).
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `vst3_controller_id` | String | VST3 controller UUID for split component/controller architecture (format: `"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"`) |
+| Key | Type | Description |
+|-----|------|-------------|
+| `size` | Array | Initial editor size as `[width, height]` in pixels; a VST3 host cannot make the editor smaller. Required for a plugin with a web UI, which the macro finds in `webview/` or at `BEAMER_DEV_URL` (see [WEBVIEW.md](WEBVIEW.md#asset-embedding)); ignored without one |
+| `background_color` | String | Hex color (e.g. `"#1a1a2e"`) painted on the parent view behind the WebView while content loads |
+
+**`[midi]`:** the plugin's MIDI and the names of notes (see [MIDI Reference](#midi-reference)).
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `input` | Boolean | Whether the plugin receives MIDI (default: `true` for instruments and MIDI effects, `false` otherwise). An effect with MIDI input is a music effect in AU (see [AU Component Types](#au-component-types)). A MIDI effect always has MIDI input, a generator never |
+| `output` | Boolean | Whether the plugin sends MIDI (default: `true` for MIDI effects, `false` otherwise) |
+| `protocol` | String | The MIDI protocol an Audio Unit with MIDI input asks the host for: `"1.0"` (default) or `"2.0"` (see [MIDI Input](#midi-input)). Needs MIDI input |
 | `sysex_bytes_per_block` | Integer | SysEx bytes one block (one process or render call) holds in each direction, counting the F0 and F7 of each message (default: 16384, see [SysEx Handling](#sysex-handling)) |
+| `middle_c` | String | The name of MIDI note 60 in note names (`kind = "note_number"` and `noteName()` in the web UI): `"C3"` (default, as in Logic, Cubase, Pro Tools, Ableton Live, Bitwig and Studio One) or `"C4"` (as in Reaper and scientific pitch notation). Needs no MIDI input: a tuner names the notes it hears with it |
+
+**`[app]`:** the plugin's own app (see [BUILDING.md](BUILDING.md#the-app-on-ios)).
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `microphone_usage` | String | Why the app asks for the microphone, as the system shows it in its question. Only for an effect. Without it the app says `<name> uses the microphone as its audio input.` |
+| `audio_output` | Boolean | Whether the plugin is heard in its own app (default: `true` for a plugin without an audio input, `false` for an effect, where a microphone next to a speaker feeds back). Off, the plugin still runs, so a tuner or an analyzer shows its input. Not for a MIDI effect, which has no audio |
+| `keeps_screen_on` | Boolean | Whether the screen stays on while the app shows (default: `false`) |
+
+**`[vst3]`:** the plugin's IDs for VST3 hosts: a component ID in place of the one derived from the codes (see [Component ID](#component-id)) and a controller ID for a split component and controller.
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `id` | String | Override auto-derived VST3 UUID (format: `"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"`) |
+| `controller_id` | String | VST3 controller UUID for split component/controller architecture (format: `"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"`) |
 
 **Notes:**
 
 - Version is automatically read from `CARGO_PKG_VERSION`
-- VST3 UUID is auto-derived from `manufacturer_code` and `plugin_code` unless `vst3_id` is specified
+- VST3 UUID is auto-derived from `manufacturer_code` and `plugin_code` unless `vst3.id` is specified
 - The 4-character codes are used for both AU FourCC identifiers and VST3 UUID derivation
-- `category` (and `midi_input` for an effect) determines the AU component type (see [AU Component Types](#au-component-types))
-- By convention fields are ordered as in the example above: first identity (`name`, `category`, `subcategories`), then codes (`manufacturer_code`, `plugin_code`) and finally metadata (`vendor`, `url`, `email`)
+- `category` (and `midi.input` for an effect) determines the AU component type (see [AU Component Types](#au-component-types))
+- By convention the top-level keys are ordered as in the example above: first identity (`name`, `category`, `subcategories`), then codes (`manufacturer_code`, `plugin_code`), then metadata (`vendor`, `url`, `email`) and finally settings (`sample_accurate_automation`, `log_level`). The tables follow in the order of this section
 
 #### Logging
 
@@ -273,7 +292,7 @@ impl Default for SamplerModel {
 
 - `db_log` - Power curve (exponent 2.0) for more resolution near 0 dB (use for thresholds)
 - `db_log_offset` - True logarithmic mapping for dB ranges (geometric mean at midpoint)
-- `note_number` - A MIDI note number shown as its name: 60 (middle C) is C3, or C4 with `middle_c = "C4"` in `Config.toml`. A typed name ("F#1", "Db3") or number is read back
+- `note_number` - A MIDI note number shown as its name: 60 (middle C) is C3, or C4 with `midi.middle_c = "C4"` in `Config.toml`. A typed name ("F#1", "Db3") or number is read back
 
 `semitones` and `note_number` are for `IntParameter`, the other kinds for `FloatParameter`: a kind on the wrong type is a compile error. `BoolParameter` and `EnumParameter` take no kind. `percent` values are fractions (0.5 is 50%).
 
@@ -2026,23 +2045,27 @@ fn process_midi(&mut self, input: &[MidiEvent], output: &mut MidiBuffer) {
 }
 ```
 
-Whether a plugin receives and sends MIDI is set in `Config.toml`, so that every format can declare it when the plugin is built. Instruments and MIDI effects receive MIDI and MIDI effects send it, without any setting. An effect turns MIDI input on with `midi_input = true` and any plugin turns MIDI output on with `midi_output = true`. A generator has no MIDI input (a generator played from MIDI is an instrument) and a MIDI effect cannot turn its input off:
+Whether a plugin receives and sends MIDI is set in `Config.toml`, so that every format can declare it when the plugin is built. Instruments and MIDI effects receive MIDI and MIDI effects send it, without any setting. An effect turns MIDI input on with `midi.input = true` and any plugin turns MIDI output on with `midi.output = true`. A generator has no MIDI input (a generator played from MIDI is an instrument) and a MIDI effect cannot turn its input off:
 
 ```toml
 category = "effect"
+
+[midi]
 # An effect played from MIDI, such as a vocoder or a gate.
-midi_input = true
+input = true
 ```
 
 A plugin without MIDI input gets no events in `process_midi()` or in `context.midi_input()`. The MIDI a plugin without MIDI output writes is dropped.
 
 The notes the plugin's web UI plays are MIDI input as well: `process_midi()` and `context.midi_input()` get them at offset 0, after the host's events at that offset (see [Notes for the Processor](WEBVIEW.md#notes-for-the-processor)).
 
-An Audio Unit with MIDI input asks the host for MIDI 1.0 by default; `midi_protocol = "2.0"` asks for MIDI 2.0, with 16-bit velocities, 32-bit controllers, per-note controllers and note attributes. A plugin gets the same events either way (see [Values](#values), [RPN and NRPN](#rpn-and-nrpn) and [MIDI Input](#midi-input)); VST3 hosts send them whatever the setting says.
+An Audio Unit with MIDI input asks the host for MIDI 1.0 by default; `midi.protocol = "2.0"` asks for MIDI 2.0, with 16-bit velocities, 32-bit controllers, per-note controllers and note attributes. A plugin gets the same events either way (see [Values](#values), [RPN and NRPN](#rpn-and-nrpn) and [MIDI Input](#midi-input)); VST3 hosts send them whatever the setting says.
 
 ```toml
 category = "instrument"
-midi_protocol = "2.0"
+
+[midi]
+protocol = "2.0"
 ```
 
 An instrument plays its notes in `process()`, from the same events in `context.midi_input()`, so it does not keep them in between:
@@ -2081,13 +2104,14 @@ reading, passing on and sending SysEx never allocates:
   a plugin can send bytes from its own memory: `MidiEvent::sysex(offset,
   &payload)`. A payload that still has its F0 or F7 is framed once.
 
-The pool holds `sysex_bytes_per_block` bytes in each direction (16 KiB by
-default), counting the F0 and F7 of each message. A message that does not
-fit into what is left of it is dropped whole, never cut; the drop is
-logged as a warning. A plugin that receives or sends large messages, such as
-sample dumps, raises it in `Config.toml`:
+The pool holds `midi.sysex_bytes_per_block` bytes in each direction (16
+KiB by default), counting the F0 and F7 of each message. A message that
+does not fit into what is left of it is dropped whole, never cut; the drop
+is logged as a warning. A plugin that receives or sends large messages,
+such as sample dumps, raises it in `Config.toml`:
 
 ```toml
+[midi]
 sysex_bytes_per_block = 262144
 ```
 
@@ -2097,16 +2121,17 @@ sysex_bytes_per_block = 262144
 - AU event lists (both formats, see [MIDI Input](#midi-input)): a message
   comes as SysEx7 packets of up to six bytes. The wrapper puts them
   together, also across render calls, in a buffer of
-  `sysex_bytes_per_block` bytes; the message arrives in the render call of
-  its last packet, at that packet's offset. A message that is malformed,
-  interrupted by another, without a start or longer than the buffer is
-  dropped and logged as a warning. One message at a time is put together:
-  one of another UMP group that starts meanwhile is dropped.
+  `midi.sysex_bytes_per_block` bytes; the message arrives in the render
+  call of its last packet, at that packet's offset. A message that is
+  malformed, interrupted by another, without a start or longer than the
+  buffer is dropped and logged as a warning. One message at a time is put
+  together: one of another UMP group that starts meanwhile is dropped.
 - AUv2: a host that does not ask for the protocol calls `MusicDeviceSysEx`
   with a complete message and no sample offset, from the render thread or
   another thread. The message arrives at offset 0 of the next render call,
   before the other MIDI of that call. A full queue or a message larger than
-  `sysex_bytes_per_block` or 65,535 bytes drops it; the call still succeeds.
+  `midi.sysex_bytes_per_block` or 65,535 bytes drops it; the call still
+  succeeds.
 - AUv3: the system hands an AUv3 that reports a protocol every SysEx
   message as SysEx7 in event lists. A SysEx render event (one complete
   message, at its sample offset) is still read: a message must start with
@@ -2126,9 +2151,9 @@ The AUv2 has none of these limits. In both AU formats a legacy SysEx
 message holds at most 65,535 bytes, since the length fields of their MIDI
 structures have 16 bits: longer SysEx output to a host that takes bytes is
 dropped and logged as a warning. The AUv2 takes messages up to that size
-(and `sysex_bytes_per_block`) in both directions. Output as event lists
-(see [MIDI Output](#midi-output)) goes as SysEx7 packets, without that
-limit.
+(and `midi.sysex_bytes_per_block`) in both directions. Output as event
+lists (see [MIDI Output](#midi-output)) goes as SysEx7 packets, without
+that limit.
 
 ### Note Expression (MPE)
 
@@ -2214,7 +2239,7 @@ MpeInputDeviceSettings::upper_zone()
 
 ### MIDI CC Emulation (MidiCcConfig)
 
-VST3 doesn't send MIDI CC, pitch bend or aftertouch directly to plugins. Most DAWs convert these to parameter changes via the `IMidiMapping` interface. `MidiCcConfig` tells the framework which controllers you want - it handles all the state management automatically. The AU wrappers fill the same state from incoming MIDI, so `context.midi_cc()` works in every format. The controllers are MIDI input, so a plugin needs `midi_input` (on by default for instruments and MIDI effects):
+VST3 doesn't send MIDI CC, pitch bend or aftertouch directly to plugins. Most DAWs convert these to parameter changes via the `IMidiMapping` interface. `MidiCcConfig` tells the framework which controllers you want - it handles all the state management automatically. The AU wrappers fill the same state from incoming MIDI, so `context.midi_cc()` works in every format. The controllers are MIDI input, so a plugin needs `midi.input` (on by default for instruments and MIDI effects):
 
 ```rust
 use beamer::prelude::*;
@@ -2515,12 +2540,12 @@ Audio Units are supported through the `beamer-au` crate: on macOS as AUv2 (`.com
 
 #### AU Component Types
 
-The `category` field in `Config.toml` determines the AU component type, together with `midi_input` for an effect. Hosts send MIDI only to the component types that take it. The type is part of the bundle:
+The `category` key in `Config.toml` determines the AU component type, together with `midi.input` for an effect. Hosts send MIDI only to the component types that take it. The type is part of the bundle:
 
 | Category | AU Component Type | Use For |
 |----------|-------------------|---------|
 | `"effect"` | `aufx` | EQ, compressor, reverb |
-| `"effect"` with `midi_input = true` | `aumf` | Effects played from MIDI, such as vocoders and gates |
+| `"effect"` with `midi.input = true` | `aumf` | Effects played from MIDI, such as vocoders and gates |
 | `"midi_effect"` | `aumi` | Arpeggiator, harmonizer, MIDI effects |
 | `"instrument"` | `aumu` | Synths, samplers, drum machines |
 | `"generator"` | `augn` | Test tones, noise generators |
@@ -2529,7 +2554,7 @@ Logic lists an `aumf` in the instrument slot of a software instrument track, und
 
 #### MIDI Input
 
-An Audio Unit with MIDI input reports its MIDI protocol (`midi_protocol` in `Config.toml`): the AUv2 through `kAudioUnitProperty_AudioUnitMIDIProtocol`, the AUv3 through `AudioUnitMIDIProtocol`. A host that asks sends MIDI as event lists of Universal MIDI Packets (UMP) in that protocol, translating what it has: the AUv2 gets them through `MusicDeviceMIDIEventList`, the AUv3 as render events (Apple's framework then hands it all MIDI as event lists, also from hosts that schedule MIDI 1.0 bytes). A host that does not ask uses the MIDI 1.0 calls (`MusicDeviceMIDIEvent`, `MusicDeviceSysEx`), which stay.
+An Audio Unit with MIDI input reports its MIDI protocol (`midi.protocol` in `Config.toml`): the AUv2 through `kAudioUnitProperty_AudioUnitMIDIProtocol`, the AUv3 through `AudioUnitMIDIProtocol`. A host that asks sends MIDI as event lists of Universal MIDI Packets (UMP) in that protocol, translating what it has: the AUv2 gets them through `MusicDeviceMIDIEventList`, the AUv3 as render events (Apple's framework then hands it all MIDI as event lists, also from hosts that schedule MIDI 1.0 bytes). A host that does not ask uses the MIDI 1.0 calls (`MusicDeviceMIDIEvent`, `MusicDeviceSysEx`), which stay.
 
 - **Messages:** MIDI 1.0 and MIDI 2.0 channel voice messages become events at their resolution, SysEx7 is put together (see [SysEx Handling](#sysex-handling)). Utility and system messages (clock, start, stop and the like), SysEx8, flex data and stream messages have no events and are skipped, as are the system messages of the MIDI 1.0 calls (VST3 has no such events either; transport comes from the host's transport). A packet cut short inside a message ends there.
 - **Time:** a packet plays at its render event's sample time plus the packet's time stamp, the AUv2 at `inOffsetSampleFrame` plus the time stamp. A time stamp that would put a packet past the buffer is not a sample offset: the event's time is taken alone.
@@ -2540,7 +2565,7 @@ A bypassed Audio Unit reads its MIDI input as when it processes, so a SysEx mess
 
 #### MIDI Output
 
-An Audio Unit sends the MIDI a plugin writes in the form the host takes, in the host's protocol, whatever `midi_protocol` says:
+An Audio Unit sends the MIDI a plugin writes in the form the host takes, in the host's protocol, whatever `midi.protocol` says:
 
 - **AUv2:** a host that set an event list callback (`kAudioUnitProperty_MIDIOutputEventListCallback`) gets event lists, in the protocol it set with `kAudioUnitProperty_HostMIDIProtocol` (MIDI 1.0 without one); the packets of a render call carry their sample offsets as time stamps. A host that set the legacy callback gets MIDI 1.0 bytes. AudioToolbox refuses the legacy callback (-4) to a host that set `HostMIDIProtocol` first, for every Audio Unit.
 - **AUv3:** a host that set `hostMIDIProtocol` gets event lists in it through `MIDIOutputEventListBlock`, one list per sample offset at its sample time. A host that set none gets MIDI 1.0 bytes through `MIDIOutputEventBlock`; through the system's bridge for v2 hosts an AUv3 sees both blocks either way, so the protocol tells them apart. Out of process the system passes an AUv3's MIDI output through a buffer of its own per render call (128 entries by default): measured on macOS 26, long SysEx output can arrive cut (legacy, at about 1 KB) or not at all (event lists, beyond about 2,000 bytes), with results that varied between runs.
@@ -2549,7 +2574,7 @@ MIDI 1.0 output is the MIDI 1.0 messages of the events: a `ParameterNumber` beco
 
 #### FourCC Codes
 
-The `manufacturer_code` and `plugin_code` fields in `Config.toml` are the 4-character FourCC identifiers of the Audio Unit:
+The `manufacturer_code` and `plugin_code` keys in `Config.toml` are the 4-character FourCC identifiers of the Audio Unit:
 
 - `manufacturer_code`: Use your company/product abbreviation (4 ASCII chars)
 - `plugin_code`: Unique identifier for this specific plugin (4 ASCII chars)
@@ -2575,7 +2600,8 @@ FNV-1a-128("beamer-vst3-uid" + manufacturer_code + plugin_code)
 The same codes always produce the same UUID, so no manual UUID is needed. To keep the ID of an already shipped plugin, set it in `Config.toml`:
 
 ```toml
-vst3_id = "12345678-9ABC-DEF0-1234-567890ABCDEF"
+[vst3]
+id = "12345678-9ABC-DEF0-1234-567890ABCDEF"
 ```
 
 The format is `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` (36 characters with dashes). `cargo xtask generate-uuid` prints a new one.

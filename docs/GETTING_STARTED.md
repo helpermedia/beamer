@@ -96,16 +96,17 @@ email = "support@example.com"
 log_level = "warn"
 ```
 
-[REFERENCE.md](REFERENCE.md) covers the fields of `Config.toml`, the kinds of parameters, the setups `prepare()` can ask for, MIDI and more. [ARCHITECTURE.md](../ARCHITECTURE.md#plugin-lifecycle) explains why the plugin is split this way.
+[REFERENCE.md](REFERENCE.md) covers the keys of `Config.toml`, the kinds of parameters, the setups `prepare()` can ask for, MIDI and more. [ARCHITECTURE.md](../ARCHITECTURE.md#plugin-lifecycle) explains why the plugin is split this way.
 
 ## An Editor
 
 A plugin has an editor when its crate has a web UI in a `webview/` folder next to `Config.toml`. `#[beamer::export]` embeds its files in the plugin at compile time and the editor shows `index.html` in the system's webview (WKWebView on macOS and iOS). There is no setting to turn the editor on.
 
-Give the editor its size in `Config.toml`:
+Give the editor its size in `Config.toml`, in an `[editor]` table after the other keys:
 
 ```toml
-editor_size = [320, 120]
+[editor]
+size = [320, 120]
 ```
 
 Then add `webview/index.html` with a slider for the gain:

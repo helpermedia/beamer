@@ -185,7 +185,7 @@
     ...at(geometry, needleCents, geometry.radius - geometry.needleLength),
     ...at(geometry, needleCents, geometry.radius + 2),
   ]);
-  // The note's letter (with its sharp) and its octave, by `middle_c`.
+  // The note's letter (with its sharp) and its octave, by `midi.middle_c`.
   const name = $derived(/^([A-G]#?)(-?\d+)$/.exec(noteName(shown.note)) ?? ["", "", ""]);
   const roundedCents = $derived(Math.round(shown.cents));
   const centsText = $derived(`${signed(roundedCents)} ${Math.abs(roundedCents) === 1 ? "cent" : "cents"}`);

@@ -28,7 +28,7 @@
 //! - Sample-accurate automation (`sample_accurate_automation` in
 //!   `Config.toml`), since the settings apply to each note
 //! - `kind = "note_number"` for note numbers shown as names ("C3"), named
-//!   by `middle_c` in `Config.toml`
+//!   by `midi.middle_c` in `Config.toml`
 //! - `kind = "percent"` for the CC scale
 //! - A stream sender from the audio thread that sends every note and CC as
 //!   it came in and went out, for the editor

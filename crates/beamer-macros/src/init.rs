@@ -128,36 +128,37 @@ fn generate_config(config: &ConfigFile, manifest_dir: &str) -> Result<TokenStrea
         }
     };
 
-    let editor_size = match (&found, config.editor_size) {
+    let editor_size = match (&found, config.editor.size) {
         (Some(_), Some((w, h))) => Some(quote! { .with_editor_size(#w, #h) }),
         (Some(_), None) => {
             return Err(
-                "editor_size is required for a plugin with a web UI (e.g. editor_size = [400, 300])"
+                "a plugin with a web UI needs editor.size (e.g. size = [400, 300] in the [editor] table)"
                     .to_string(),
             );
         }
         (None, _) => None,
     };
 
-    let vst3_id = config.vst3_id.as_ref().map(|id| {
+    let vst3_id = config.vst3.id.as_ref().map(|id| {
         quote! { .with_vst3_id(#id) }
     });
-    let vst3_controller_id = config.vst3_controller_id.as_ref().map(|id| {
+    let vst3_controller_id = config.vst3.controller_id.as_ref().map(|id| {
         quote! { .with_vst3_controller_id(#id) }
     });
 
-    let sysex_bytes_per_block = config.sysex_bytes_per_block.map(|bytes| {
+    let sysex_bytes_per_block = config.midi.sysex_bytes_per_block.map(|bytes| {
         quote! { .with_sysex_bytes_per_block(#bytes) }
     });
 
-    let midi_input = config.midi_input.map(|enabled| {
+    let midi_input = config.midi.input.map(|enabled| {
         quote! { .with_midi_input(#enabled) }
     });
-    let midi_output = config.midi_output.map(|enabled| {
+    let midi_output = config.midi.output.map(|enabled| {
         quote! { .with_midi_output(#enabled) }
     });
     let midi_protocol = config
-        .midi_protocol
+        .midi
+        .protocol
         .as_deref()
         .map(|protocol| {
             let variant = format_ident!("{}", crate::config_file::midi_protocol_variant(protocol)?);
@@ -169,6 +170,7 @@ fn generate_config(config: &ConfigFile, manifest_dir: &str) -> Result<TokenStrea
         .then(|| quote! { .with_sample_accurate_automation() });
 
     let middle_c = config
+        .midi
         .middle_c
         .as_deref()
         .map(|middle_c| {
@@ -178,14 +180,15 @@ fn generate_config(config: &ConfigFile, manifest_dir: &str) -> Result<TokenStrea
         .transpose()?;
 
     let editor_background_color = config
-        .editor_background_color
+        .editor
+        .background_color
         .as_deref()
         .map(|hex| {
             // The bundler reads the color by the same rule, for what it
             // builds around the editor.
             let [r, g, b] = beamer_utils::color::parse_hex_color(hex).ok_or_else(|| {
                 format!(
-                    "editor_background_color must be a 6-digit hex string (e.g. \"#1a1a2e\"), got {:?}",
+                    "editor.background_color must be a 6-digit hex string (e.g. \"#1a1a2e\"), got {:?}",
                     hex
                 )
             })?;
@@ -265,8 +268,7 @@ pub fn export_impl(model: syn::Ident) -> Result<TokenStream, String> {
     let config_str = std::fs::read_to_string(&config_path)
         .map_err(|e| format!("failed to read {}: {}", config_path.display(), e))?;
 
-    let config: ConfigFile =
-        toml::from_str(&config_str).map_err(|e| format!("invalid Config.toml: {}", e))?;
+    let config = crate::config_file::parse(&config_str)?;
 
     config.validate()?;
 

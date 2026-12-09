@@ -26,7 +26,7 @@
 | | Nested groups (`#[beamer::group]`, `#[nested]`) | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Rust code organization only? |
 | | Flat groups (group = "...") | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | Equalizer (3 groups), Synthesizer (4 groups) |
 | | Hz Formatter | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Frequency display via kind = "hz", with the decimals of a step (the tuner's reference, 0.1 Hz) |
-| | Note Formatter | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Note numbers as names ("C3") via kind = "note_number", middle_c in Config.toml |
+| | Note Formatter | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Note numbers as names ("C3") via kind = "note_number", midi.middle_c in Config.toml |
 | | Pan Formatter | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | Stereo position ("L 30", "C", "R 30") via kind = "pan": the pan (WebView Demo), the balance of each drum (drum-synth) |
 | | bypass attribute | ❌ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Special bypass parameter marker |
 | | Factory Presets | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Presets in code: sparse (Delay), full with `reset_parameters()` (Synthesizer) |
@@ -74,8 +74,8 @@
 | | WebViewValueSender | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | Output meter from the audio thread, host tempo (delay), meters and sidechain status (compressor), a meter per drum (drum-synth), the pitch the detector heard (tuner) |
 | | WebViewStreamSender | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | Level history from the audio thread, the notes and CCs that pass through (midi-transform), the hits (drum-synth) |
 | | is_editor_open | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | Measuring only while the editor is open (WebView Demo), analyzing the pitch only then (tuner) |
-| | editor_size | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Config.toml editor config |
-| | editor_background_color | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Prevents white flash |
+| | editor.size | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Config.toml editor config |
+| | editor.background_color | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | Prevents white flash |
 | | Embedded assets | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | webview/dist/ via custom URL scheme, plain webview/ (delay) |
 | | Parameter sync (JS ↔ Rust) | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | __BEAMER__.parameters, synced at 60 Hz |
 | | State in the web UI | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | __BEAMER__.state (pan law), `stateField` as a Svelte store (the tab the drum synth's editor shows), `useStateField` in React (midi-transform's tab and velocity curve) |
@@ -92,9 +92,9 @@
 | | `isApp` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Leaves out the mute switch in the plugin's own app, which has no audio output (tuner) |
 | | `platform` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | **UNTESTED** |
 | **iOS App** | `--ios-simulator` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The app with the plugin's editor as its screen, the microphone as its input and the AUv3 extension for hosts inside (tuner) |
-| | `app_microphone_usage` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The reason the system shows when the app asks for the microphone |
-| | `app_audio_output` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Off: the tuner listens and is never heard, so a speaker next to the microphone does not feed back |
-| | `app_keeps_screen_on` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The screen stays on while a player looks at the tuner between notes |
+| | `app.microphone_usage` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The reason the system shows when the app asks for the microphone |
+| | `app.audio_output` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Off: the tuner listens and is never heard, so a speaker next to the microphone does not feed back |
+| | `app.keeps_screen_on` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | The screen stays on while a player looks at the tuner between notes |
 
 **Legend:**
 - ✅ Tested/Used

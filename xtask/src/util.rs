@@ -32,7 +32,8 @@ pub const MACOS_MIN_VERSION_FLAG: &str = "-mmacosx-version-min=14.0";
 /// count on the same features on both systems.
 pub const IOS_DEPLOYMENT_TARGET: &str = "17.0";
 
-/// Simplified plugin config from Config.toml for xtask use.
+/// Simplified plugin config from Config.toml for xtask use: the keys the
+/// bundler reads. The plugin's own build checks the whole file.
 #[derive(Deserialize)]
 struct ConfigFile {
     name: String,
@@ -41,11 +42,32 @@ struct ConfigFile {
     plugin_code: String,
     vendor: Option<String>,
     subcategories: Option<Vec<String>>,
-    midi_input: Option<bool>,
-    editor_background_color: Option<String>,
-    app_microphone_usage: Option<String>,
-    app_audio_output: Option<bool>,
-    app_keeps_screen_on: Option<bool>,
+    #[serde(default)]
+    editor: EditorTable,
+    #[serde(default)]
+    midi: MidiTable,
+    #[serde(default)]
+    app: AppTable,
+}
+
+/// The `[editor]` table of Config.toml, as far as the bundler reads it.
+#[derive(Default, Deserialize)]
+struct EditorTable {
+    background_color: Option<String>,
+}
+
+/// The `[midi]` table of Config.toml, as far as the bundler reads it.
+#[derive(Default, Deserialize)]
+struct MidiTable {
+    input: Option<bool>,
+}
+
+/// The `[app]` table of Config.toml.
+#[derive(Default, Deserialize)]
+struct AppTable {
+    microphone_usage: Option<String>,
+    audio_output: Option<bool>,
+    keeps_screen_on: Option<bool>,
 }
 
 /// What the `Config.toml` of a package sets for the plugin's own app. The
@@ -74,9 +96,9 @@ pub fn detect_app_settings(package_dir: &Path) -> AppSettings {
 fn app_settings(toml_str: &str) -> Option<AppSettings> {
     let config = toml::from_str::<ConfigFile>(toml_str).ok()?;
     Some(AppSettings {
-        microphone_usage: config.app_microphone_usage,
-        audio_output: config.app_audio_output,
-        keeps_screen_on: config.app_keeps_screen_on.unwrap_or(false),
+        microphone_usage: config.app.microphone_usage,
+        audio_output: config.app.audio_output,
+        keeps_screen_on: config.app.keeps_screen_on.unwrap_or(false),
     })
 }
 
@@ -335,7 +357,7 @@ impl AuNames {
     }
 }
 
-/// Maps a `Config.toml` category and `midi_input`, `None` when it is not
+/// Maps a `Config.toml` category and `midi.input`, `None` when it is not
 /// set, to the AU component type code. An effect with MIDI input is a music
 /// effect.
 ///
@@ -422,7 +444,7 @@ pub fn detect_editor_background_color(package_dir: &Path) -> [u8; 3] {
     fs::read_to_string(package_dir.join("Config.toml"))
         .ok()
         .and_then(|toml_str| toml::from_str::<ConfigFile>(&toml_str).ok())
-        .and_then(|config| config.editor_background_color)
+        .and_then(|config| config.editor.background_color)
         .and_then(|color| beamer_utils::color::parse_hex_color(&color))
         .unwrap_or([0; 3])
 }
@@ -763,7 +785,7 @@ pub fn detect_au_component_info(package_dir: &Path) -> (String, Option<String>, 
     let config_path = package_dir.join("Config.toml");
     if let Ok(toml_str) = fs::read_to_string(&config_path) {
         if let Ok(config) = toml::from_str::<ConfigFile>(&toml_str) {
-            let component_type = au_component_type(&config.category, config.midi_input).to_string();
+            let component_type = au_component_type(&config.category, config.midi.input).to_string();
 
             return (
                 component_type,
@@ -1117,12 +1139,25 @@ mod tests {
         assert_eq!(app_settings(required), Some(AppSettings::default()));
 
         let settings = app_settings(&format!(
-            "{required}app_microphone_usage = \"Listens.\"\napp_audio_output = false\napp_keeps_screen_on = true\n"
+            "{required}\n[app]\nmicrophone_usage = \"Listens.\"\naudio_output = false\nkeeps_screen_on = true\n"
         ))
         .unwrap();
         assert_eq!(settings.microphone_usage.as_deref(), Some("Listens."));
         assert_eq!(settings.audio_output, Some(false));
         assert!(settings.keeps_screen_on);
+    }
+
+    #[test]
+    fn test_config_tables_are_read() {
+        let config: ConfigFile = toml::from_str(
+            "name = \"Test\"\ncategory = \"effect\"\nmanufacturer_code = \"Test\"\nplugin_code = \"test\"\n\
+             log_level = \"warn\"\n\n[editor]\nsize = [400, 300]\nbackground_color = \"#171717\"\n\n\
+             [midi]\ninput = true\nmiddle_c = \"C4\"\n",
+        )
+        .unwrap();
+        assert_eq!(config.editor.background_color.as_deref(), Some("#171717"));
+        assert_eq!(config.midi.input, Some(true));
+        assert_eq!(au_component_type(&config.category, config.midi.input), "aumf");
     }
 
     #[test]

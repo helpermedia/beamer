@@ -4,7 +4,7 @@
   times a second while the editor is open; the display works out the note
   and the cents from it with the reference.
 
-  As an app of its own the tuner has no audio output (`app_audio_output`
+  As an app of its own the tuner has no audio output (`app.audio_output`
   in Config.toml), so there is nothing to mute and the switch is left out.
 -->
 <script lang="ts">

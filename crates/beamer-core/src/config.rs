@@ -682,7 +682,7 @@ impl Config {
 
     /// Set whether the plugin receives MIDI (see
     /// [`midi_input`](Self::midi_input)). `#[beamer::export]` sets it from
-    /// `midi_input` in `Config.toml`.
+    /// `midi.input` in `Config.toml`.
     ///
     /// # Panics
     ///
@@ -703,7 +703,7 @@ impl Config {
 
     /// Set whether the plugin sends MIDI (see
     /// [`midi_output`](Self::midi_output)). `#[beamer::export]` sets it from
-    /// `midi_output` in `Config.toml`.
+    /// `midi.output` in `Config.toml`.
     pub const fn with_midi_output(mut self, enabled: bool) -> Self {
         self.midi_output = enabled;
         self
@@ -711,7 +711,7 @@ impl Config {
 
     /// Set the MIDI protocol an Audio Unit asks the host for (see
     /// [`midi_protocol`](Self::midi_protocol)). `#[beamer::export]` sets it
-    /// from `midi_protocol` in `Config.toml`.
+    /// from `midi.protocol` in `Config.toml`.
     ///
     /// # Panics
     ///
@@ -737,7 +737,7 @@ impl Config {
 
     /// Name MIDI note 60 `middle_c` in note names (see
     /// [`middle_c`](Self::middle_c)). `#[beamer::export]` sets it from
-    /// `middle_c` in `Config.toml`.
+    /// `midi.middle_c` in `Config.toml`.
     pub const fn with_middle_c(mut self, middle_c: crate::MiddleC) -> Self {
         self.middle_c = middle_c;
         self

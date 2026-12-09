@@ -24,7 +24,7 @@
 //!   project and shown in the host's generic view
 //! - A mute that ramps over a few milliseconds (a standalone `Smoother`), so
 //!   switching it never clicks
-//! - `subcategories = ["tools"]` and `middle_c = "C4"` in `Config.toml`
+//! - `subcategories = ["tools"]` and `midi.middle_c = "C4"` in `Config.toml`
 //! - `Model::LAYOUTS` with a stereo and a mono layout
 //!
 //! # Editor

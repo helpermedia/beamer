@@ -2914,7 +2914,7 @@ pub extern "C" fn beamer_au_produces_midi(_instance: BeamerAuInstanceHandle) -> 
     result.unwrap_or(false)
 }
 
-/// The MIDI protocol the plugin asks the host for (`midi_protocol` in
+/// The MIDI protocol the plugin asks the host for (`midi.protocol` in
 /// Config.toml) as a CoreMIDI `MIDIProtocolID`: 1 for MIDI 1.0, 2 for MIDI
 /// 2.0. 0 for a plugin without MIDI input, which reports no protocol.
 ///
@@ -3100,7 +3100,7 @@ pub extern "C" fn beamer_au_get_editor_size(
 
         debug_assert!(
             config.editor_width > 0 && config.editor_height > 0,
-            "editor_size must be set when the plugin has an editor"
+            "editor.size must be set when the plugin has an editor"
         );
 
         // SAFETY: width and height validated non-null above.

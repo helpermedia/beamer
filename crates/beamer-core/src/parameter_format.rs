@@ -141,7 +141,7 @@ pub enum Formatter {
 /// MIDI names no octaves. Most hosts call note 60 C3 (Logic, Cubase, Pro
 /// Tools, Ableton Live, Bitwig, Studio One), as do Yamaha and Toontrack;
 /// Reaper, Roland, Korg and scientific pitch notation call it C4. Set it per
-/// plugin with `middle_c` in `Config.toml`.
+/// plugin with `midi.middle_c` in `Config.toml`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MiddleC {
     /// Note 60 is C3: note 0 is C-2, note 127 is G8.

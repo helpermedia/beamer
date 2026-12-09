@@ -41,7 +41,7 @@ document.querySelector("#reset")!.addEventListener("click", () => mix.reset());
 | `parameter(id)` | A parameter: value, plain value, text with unit, gestures (`begin`, `set`, `end`, `edit`, `reset`), typed values, the choices of an enum |
 | `stateField(path)` | A `State` field to read, follow and set |
 | `senderValue(name)` | The newest value of a value sender from the audio thread |
-| `noteName(noteNumber)` | The name of a MIDI note number as the plugin's parameters name it: 60 is "C3", or "C4" with `middle_c = "C4"` in Config.toml |
+| `noteName(noteNumber)` | The name of a MIDI note number as the plugin's parameters name it: 60 is "C3", or "C4" with `midi.middle_c = "C4"` in Config.toml |
 | `noteOn(noteNumber, options)`, `noteOff(noteNumber, options)` | Start and end a note in the processor, with a `velocity` (0 to 1) and a `channel` (0 to 15) |
 | `playNote(noteNumber, options)` | A short note: on now, off after `duration` milliseconds (default 100) |
 | `allNotesOff()` | End every note the page started |

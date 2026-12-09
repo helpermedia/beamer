@@ -354,7 +354,7 @@ impl EditorSync {
         }
         if self.notes.is_none() && !std::mem::replace(&mut self.reported_notes, true) {
             log::warn!(
-                "The web UI plays notes, but the plugin has no MIDI input: set midi_input in its Config.toml."
+                "The web UI plays notes, but the plugin has no MIDI input: set midi.input in its Config.toml."
             );
         }
         self.notes.as_ref()

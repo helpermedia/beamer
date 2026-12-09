@@ -149,7 +149,7 @@
     platform: null,
 
     // The name of MIDI note 60 in the plugin's note names: "C3" or "C4"
-    // (`middle_c` in Config.toml). Set before `ready` resolves.
+    // (`midi.middle_c` in Config.toml). Set before `ready` resolves.
     middleC: null,
 
     parameters: {

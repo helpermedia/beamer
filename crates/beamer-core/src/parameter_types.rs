@@ -400,7 +400,7 @@ pub trait Parameters: Send + Sync + ParameterGroups {
     /// number as its name (`kind = "note_number"`), also in nested groups.
     ///
     /// The format wrappers call it once when they create the model, with
-    /// `middle_c` from `Config.toml`. `#[beamer::model]` and
+    /// `midi.middle_c` from `Config.toml`. `#[beamer::model]` and
     /// `#[beamer::group]` generate it; the default does nothing, for
     /// hand-written implementations, whose parameters keep the formatter
     /// they were given.
@@ -1577,7 +1577,7 @@ impl IntParameter {
     ///
     /// Format: "C3" for 60, "F#1", "C-2" (no unit), or one octave higher
     /// with middle C as C4 (see [`MiddleC`]). A typed note name or number is
-    /// read back. The plugin's `middle_c` in `Config.toml` reaches the
+    /// read back. The plugin's `midi.middle_c` in `Config.toml` reaches the
     /// parameter through [`Parameters::set_middle_c`]; until then it names
     /// middle C C3.
     ///

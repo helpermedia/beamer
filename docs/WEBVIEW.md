@@ -46,25 +46,27 @@ Building and bundling plugins with a web UI is covered in [BUILDING.md](BUILDING
 
 ## Configuration
 
-Editor settings are declared in `Config.toml`:
+Editor settings are declared in the `[editor]` table of `Config.toml`, after the top-level keys (see [Plugin Configuration](REFERENCE.md#plugin-configuration)):
 
 ```toml
 name = "Beamer WebView Demo"
 category = "effect"
 manufacturer_code = "Bmer"
 plugin_code = "wvdm"
-editor_size = [600, 400]
-editor_background_color = "#1a1a2e"
+
+[editor]
+size = [600, 400]
+background_color = "#1a1a2e"
 ```
 
-**Editor Fields:**
+**`[editor]`:**
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `editor_size` | Array | With a web UI | Initial editor size as `[width, height]` in pixels. A VST3 host cannot make the editor smaller; no format has a maximum. A plugin with a web UI and no size is a compile error; without a web UI the size is ignored |
-| `editor_background_color` | String | No | Hex color (e.g. `"#1a1a2e"`) painted on the parent view while web content loads |
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `size` | Array | With a web UI | Initial editor size as `[width, height]` in pixels. A VST3 host cannot make the editor smaller; no format has a maximum. A plugin with a web UI and no size is a compile error; without a web UI the size is ignored |
+| `background_color` | String | No | Hex color (e.g. `"#1a1a2e"`) painted on the parent view while web content loads |
 
-A plugin has an editor when it has a web UI: the `#[beamer::export]` macro finds one in `webview/` or at `BEAMER_DEV_URL` (see [Asset Embedding](#asset-embedding)). There is no setting to turn the editor on. The macro reads these fields at compile time and generates the appropriate `Config` builder calls.
+A plugin has an editor when it has a web UI: the `#[beamer::export]` macro finds one in `webview/` or at `BEAMER_DEV_URL` (see [Asset Embedding](#asset-embedding)). There is no setting to turn the editor on. The macro reads these keys at compile time and generates the appropriate `Config` builder calls.
 
 When a host resizes the editor, the WebView fills it in every format, so the page sees the new window size. How the layout uses it is up to the page. The `compressor` example scales its whole design with the window: it sets the root font size from the window (`font-size: min(100vw / 47.5, 100vh / 26.75)` for a 760 x 428 design) and gives its sizes in `rem`. A tall window gets a portrait layout of its own, with a second size under `@media (orientation: portrait)`.
 
@@ -253,7 +255,7 @@ A note number or channel that does not fit is dropped with a warning in the cons
 
 What the processor gets:
 
-- **The notes are MIDI input.** `process_midi()` gets them and [`ProcessContext::midi_input()`](REFERENCE.md#midi-reference) holds them, at offset 0 of the block that takes them, after the host's events at that offset. A MIDI effect transforms them as the host's notes and a plugin with MIDI output passes them on. They are not sent to the host on their own; a host does not record them. Only a plugin with `midi_input` takes them: for any other one the page's notes are ignored and the plugin logs that once.
+- **The notes are MIDI input.** `process_midi()` gets them and [`ProcessContext::midi_input()`](REFERENCE.md#midi-reference) holds them, at offset 0 of the block that takes them, after the host's events at that offset. A MIDI effect transforms them as the host's notes and a plugin with MIDI output passes them on. They are not sent to the host on their own; a host does not record them. Only a plugin with `midi.input` takes them: for any other one the page's notes are ignored and the plugin logs that once.
 - **Note IDs of their own.** A note of the editor has the ID `editor_note_id(channel, pitch)`, from -10000 up: VST3 keeps -10000 to -1000 for a plugin's own notes, which no host uses. A plugin that finds its voices by note ID keeps a note of the editor and one of the host apart, also at the same pitch.
 - **MIDI 1.0 and 2.0 alike.** They are added after the host's MIDI was read, in either protocol, as the same events.
 
@@ -290,7 +292,7 @@ statusLine.textContent = __BEAMER__.pluginFormat; // "auv3"
 
 ### The Plugin's Own App
 
-`__BEAMER__.isApp` is `true` when the page is the screen of the plugin's own app (see [The app on iOS](BUILDING.md#the-app-on-ios)) and `false` when the plugin runs in a host. The app runs the plugin through its AUv3 code, so `pluginFormat` is `"auv3"` in both. What differs is what is around the plugin: in its own app there is no host with a transport, a bypass or a mixer. With `app_audio_output = false` there is no audio output either. A tuner leaves out its mute switch there:
+`__BEAMER__.isApp` is `true` when the page is the screen of the plugin's own app (see [The app on iOS](BUILDING.md#the-app-on-ios)) and `false` when the plugin runs in a host. The app runs the plugin through its AUv3 code, so `pluginFormat` is `"auv3"` in both. What differs is what is around the plugin: in its own app there is no host with a transport, a bypass or a mixer. With `app.audio_output = false` there is no audio output either. A tuner leaves out its mute switch there:
 
 ```svelte
 {#if !runtime().isApp}
@@ -306,12 +308,12 @@ On iOS a plugin always ships inside an app, but a host such as GarageBand loads 
 
 ### Middle C
 
-`__BEAMER__.middleC` is the name of MIDI note 60 in the plugin's note names: `"C3"` (the default) or `"C4"`, from `middle_c` in `Config.toml`. Parameters with `kind = "note_number"` name notes with it, so a web UI that names notes itself (a keyboard, a list of played notes) should too. It arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves. `noteName()` of `beamer-api` names a note number with it:
+`__BEAMER__.middleC` is the name of MIDI note 60 in the plugin's note names: `"C3"` (the default) or `"C4"`, from `midi.middle_c` in `Config.toml`. Parameters with `kind = "note_number"` name notes with it, so a web UI that names notes itself (a keyboard, a list of played notes) should too. It arrives with the initial parameter dump and is `null` until `__BEAMER__.ready` resolves. `noteName()` of `beamer-api` names a note number with it:
 
 ```javascript
 import { noteName } from "@helpermedia/beamer-api";
 
-noteName(60); // "C3", or "C4" for a plugin with middle_c = "C4"
+noteName(60); // "C3", or "C4" for a plugin with midi.middle_c = "C4"
 ```
 
 ## Events from Rust
@@ -907,9 +909,9 @@ On iOS a plugin's editor shows the same web UI as on the Mac, in a host that loa
 
 ### Size and Safe Area
 
-`editor_size` is the size the editor asks for. On iOS a host chooses the size of the editor's view itself and the plugin's own app gives it the screen. The webview fills the view in both, as when a host on the Mac resizes the editor (see [Configuration](#configuration)), so a web UI that scales with its window works on a phone and on an iPad.
+`editor.size` is the size the editor asks for. On iOS a host chooses the size of the editor's view itself and the plugin's own app gives it the screen. The webview fills the view in both, as when a host on the Mac resizes the editor (see [Configuration](#configuration)), so a web UI that scales with its window works on a phone and on an iPad.
 
-The app lays the editor out inside the safe area, with the device held upright or on its side: the status bar, the cutout of the camera and the home indicator stay outside it. The screen around the editor has the `editor_background_color` (see [Background Color](#background-color)), black when the plugin sets none, with the text of the status bar light over a dark color and dark over a light one. So a web UI needs no `env(safe-area-inset-*)`. The webview does not move the web UI for the safe area either.
+The app lays the editor out inside the safe area, with the device held upright or on its side: the status bar, the cutout of the camera and the home indicator stay outside it. The screen around the editor has the `editor.background_color` (see [Background Color](#background-color)), black when the plugin sets none, with the text of the status bar light over a dark color and dark over a light one. So a web UI needs no `env(safe-area-inset-*)`. The webview does not move the web UI for the safe area either.
 
 ### What the Webview Turns Off
 
@@ -1040,10 +1042,11 @@ A page loads again after Reload in a debug build, `location.reload()`, a reload 
 
 The WKWebView paints no background of its own, so it is fully transparent: on macOS with `drawsBackground = false`, on iOS as a view that is not opaque, with a clear background on it and on its scroll view. Whatever is behind the webview is visible until web content covers it. In some DAWs, the view behind the webview has a white background, causing a visible flash before your UI renders.
 
-To prevent this, set `editor_background_color` in `Config.toml`:
+To prevent this, set `editor.background_color` in `Config.toml`:
 
 ```toml
-editor_background_color = "#1a1a2e"
+[editor]
+background_color = "#1a1a2e"
 ```
 
 The macro parses the hex string into `[R, G, B, A]` bytes (alpha is always 255). At runtime, this color is painted on the parent view (the layer of the `NSView` on macOS, the background of the `UIView` on iOS) before the WKWebView is added to it. The plugin's own app on iOS paints it on the whole screen as well, around the editor. It stays visible through the transparent webview until your web content renders its own background on top.

@@ -88,7 +88,7 @@ struct UninstallConfig {
 /// Generate a new UUID for plugin identification.
 ///
 /// Outputs a UUID in the standard format: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
-/// Use it as the `vst3_id` in `Config.toml` to override the derived VST3 UUID.
+/// Use it as `vst3.id` in `Config.toml` to override the derived VST3 UUID.
 fn generate_uuid() {
     let uuid = uuid::Uuid::new_v4();
     // Format as uppercase without braces, matching uuidgen output

@@ -120,7 +120,7 @@ the package: `BeamerGain.component` (AUv2), `BeamerGain.app` (AUv3) and
 `midi-transform` gives `BeamerMidiTransform.vst3`.
 
 `cargo xtask generate-uuid` prints a new UUID, for plugins that set
-`vst3_id` in `Config.toml`.
+`vst3.id` in `Config.toml`.
 
 ### Audio Units
 
@@ -162,10 +162,10 @@ from Xcode first, or with `xcrun simctl boot "iPhone 17"`.
 The app creates the plugin in its own process, from the same wrapper
 code a host loads from the extension. An instrument or a generator is
 heard. An effect
-takes the microphone and is not heard unless `app_audio_output = true`
+takes the microphone and is not heard unless `app.audio_output = true`
 in `Config.toml`, because a microphone next to a speaker feeds back.
-`app_microphone_usage` is the reason the system shows when it asks for
-the microphone and `app_keeps_screen_on` keeps the screen from sleeping
+`app.microphone_usage` is the reason the system shows when it asks for
+the microphone and `app.keeps_screen_on` keeps the screen from sleeping
 (see [Plugin Configuration](REFERENCE.md#plugin-configuration)). The app
 saves the plugin's state when it leaves the screen and reads it at the
 next launch.
@@ -333,7 +333,7 @@ manufacturer codes from `Config.toml`:
 auval -v aufx gain Bmer
 ```
 
-The type is `aufx` for effects, `aumf` for effects with `midi_input = true`
+The type is `aufx` for effects, `aumf` for effects with `midi.input = true`
 (music effects), `aumu` for instruments, `aumi` for MIDI effects and `augn`
 for generators.
 

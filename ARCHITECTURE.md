@@ -325,7 +325,7 @@ Plugin Crate Root
         └── Processor struct
 ```
 
-See [Plugin Configuration](docs/REFERENCE.md#plugin-configuration) for all `Config.toml` fields and [Factory Presets](docs/REFERENCE.md#factory-presets) for presets.
+See [Plugin Configuration](docs/REFERENCE.md#plugin-configuration) for all `Config.toml` keys and [Factory Presets](docs/REFERENCE.md#factory-presets) for presets.
 
 ### Why TOML Configuration?
 
@@ -348,7 +348,8 @@ VST3 requires a unique 128-bit identifier. By default, Beamer derives it from yo
 
 To use an explicit UUID (e.g., for backward compatibility):
 ```toml
-vst3_id = "12345678-9ABC-DEF0-ABCD-EF1234567890"
+[vst3]
+id = "12345678-9ABC-DEF0-ABCD-EF1234567890"
 ```
 
 ### Building
@@ -401,7 +402,7 @@ While both formats share the same `beamer-core` abstractions, they differ signif
 `processor.rs` and `render.rs` are separate because the AU render callback crosses the FFI boundary from Objective-C: `render.rs` holds the `RenderBlock` that `beamer_au_render()` calls on the audio thread and that splits the buffer, while `processor.rs` holds the type-erased `AuProcessor<P>` wrapper (lifecycle, parameters and the per-sub-block `process()` call) that both the render block and the bridge functions use.
 
 **MIDI**: AU MIDI events to `beamer-core::MidiEvent`
-- Input: legacy MIDI events and UMP event lists (AUv3 render events, AUv2 `MusicDeviceMIDIEventList`). MIDI 1.0 and 2.0 channel voice messages become events, MIDI 2.0 at full resolution; the protocol the plugin reports is `midi_protocol` in `Config.toml` (1.0 by default)
+- Input: legacy MIDI events and UMP event lists (AUv3 render events, AUv2 `MusicDeviceMIDIEventList`). MIDI 1.0 and 2.0 channel voice messages become events, MIDI 2.0 at full resolution; the protocol the plugin reports is `midi.protocol` in `Config.toml` (1.0 by default)
 - SysEx input: AUv3 SysEx render events; AUv2 `MusicDeviceSysEx` calls go through a lock-free byte ring in the shim, which render links into the event list as the same events; SysEx7 packets from event lists are put together across render calls
 - 1024 event buffer (`MAX_MIDI_EVENTS`, as in VST3)
 - `MidiCcState` tracking for CC/pitch bend queries
@@ -477,7 +478,7 @@ While both formats share the same `beamer-core` abstractions, they differ signif
 | **MIDI Format** | MIDI 1.0 and 2.0 (legacy events and UMP event lists) | VST3 Event union |
 | **MIDI Buffer** | 1024 events | 1024 events |
 | **MidiCcState** | ✓ | ✓ |
-| **MIDI Output** | ✓ (with `midi_output`, the default for MIDI effects) | ✓ (with `midi_output`) |
+| **MIDI Output** | ✓ (with `midi.output`, the default for MIDI effects) | ✓ (with `midi.output`) |
 | **SysEx Input** | ✓ (AUv2 at the start of the next render call) | ✓ |
 | **SysEx Output** | ✓ | ✓ |
 | **Parameter Sync** | Push (AUv3 implementor blocks, AUv2 event queue) | Pull (COM methods) |
@@ -511,7 +512,7 @@ This section documents the invariants that Beamer enforces. These are API contra
 |-----------|-----------|
 | `Buffer<S>` | Stack arrays: `[Option<&mut [S]>; MAX_CHANNELS]` for the main channels (in place) and `[Option<&[S]>; MAX_CHANNELS]` for unpaired inputs |
 | `AuxiliaryBuffers<S>` | Stack-allocated nested fixed arrays |
-| `MidiBuffer` | Fixed capacity of 1024 events (`MAX_MIDI_EVENTS`) and a SysEx byte pool allocated with it (`sysex_bytes_per_block`, 16 KiB by default) |
+| `MidiBuffer` | Fixed capacity of 1024 events (`MAX_MIDI_EVENTS`) and a SysEx byte pool allocated with it (`midi.sysex_bytes_per_block`, 16 KiB by default) |
 | `ProcessBufferStorage<S>` | Pre-allocated Vecs with reserved capacity; `clear()` + `push()` never allocate |
 | `Utf16Pool` (VST3) | UTF-16 units for the note expression texts of the MIDI output, allocated with the wrapper; `store()` and `clear()` never allocate |
 
@@ -579,6 +580,7 @@ pub struct ProcessBufferStorage<S: Sample> {
 **Plugin-Declared Capacity** (configurable via Config.toml):
 ```toml
 # Config.toml
+[midi]
 # SysEx bytes one block holds in each direction, counting the F0 and F7
 # of each message. Default: 16384.
 sysex_bytes_per_block = 65536

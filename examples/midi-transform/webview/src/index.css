@@ -35,7 +35,7 @@
 }
 
 /* The editor scales with its window: the design of 760 x 520 pixels at a
-   rem of 16 px (`editor_size` in Config.toml). The rem follows the window
+   rem of 16 px (`editor.size` in Config.toml). The rem follows the window
    by its width or its height, whichever leaves less room, so the panel
    keeps its proportions and stays whole. Sizes are in rem; inside the
    SVGs the viewBox scales text and strokes. */

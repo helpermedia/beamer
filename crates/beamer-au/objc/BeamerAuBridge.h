@@ -1838,7 +1838,7 @@ bool beamer_au_pass_midi_through(
 );
 
 /**
- * The MIDI protocol the plugin asks the host for (midi_protocol in
+ * The MIDI protocol the plugin asks the host for (midi.protocol in
  * Config.toml), as a MIDIProtocolID: 1 for MIDI 1.0, 2 for MIDI 2.0. 0 for a
  * plugin without MIDI input, which reports no protocol.
  *
@@ -1851,7 +1851,8 @@ int32_t beamer_au_get_midi_protocol(BeamerAuInstanceHandle _Nullable instance);
 
 /**
  * The SysEx bytes one render call holds in each direction for a plugin with
- * MIDI input (sysex_bytes_per_block in Config.toml), 0 without MIDI input.
+ * MIDI input (midi.sysex_bytes_per_block in Config.toml), 0 without
+ * MIDI input.
  *
  * Thread Safety: Can be called from any thread.
  *
@@ -1862,7 +1863,8 @@ uint32_t beamer_au_get_sysex_input_bytes(BeamerAuInstanceHandle _Nullable instan
 
 /**
  * The SysEx bytes one render call holds in each direction for a plugin with
- * MIDI output (sysex_bytes_per_block in Config.toml), 0 without MIDI output.
+ * MIDI output (midi.sysex_bytes_per_block in Config.toml), 0 without
+ * MIDI output.
  *
  * Thread Safety: Can be called from any thread.
  *

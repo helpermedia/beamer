@@ -2992,7 +2992,7 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
         };
         debug_assert!(
             self.config.editor_width > 0 && self.config.editor_height > 0,
-            "editor_size must be set when the plugin has an editor"
+            "editor.size must be set when the plugin has an editor"
         );
 
         let view = crate::webview::WebViewPlugView::new(
