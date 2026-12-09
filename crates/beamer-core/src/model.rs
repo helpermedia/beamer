@@ -215,10 +215,6 @@ macro_rules! __forward_model {
                 $crate::parameter_types::Parameters::assign_ids(&mut self.$field, prefix);
             }
 
-            fn set_all_group_ids(&mut self, group_id: $crate::parameter_groups::GroupId) {
-                $crate::parameter_types::Parameters::set_all_group_ids(&mut self.$field, group_id);
-            }
-
             fn nested_count(&self) -> usize {
                 $crate::parameter_types::Parameters::nested_count(&self.$field)
             }
@@ -237,8 +233,8 @@ macro_rules! __forward_model {
                 $crate::parameter_types::Parameters::nested_group_mut(&mut self.$field, index)
             }
 
-            fn assign_group_ids(&mut self, prefix: &str) {
-                $crate::parameter_types::Parameters::assign_group_ids(&mut self.$field, prefix);
+            fn assign_group_ids(&mut self, prefix: &str, group_id: $crate::parameter_groups::GroupId) {
+                $crate::parameter_types::Parameters::assign_group_ids(&mut self.$field, prefix, group_id);
             }
 
             fn collect_groups(

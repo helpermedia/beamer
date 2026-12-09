@@ -107,7 +107,8 @@ mod validate;
 /// - `bypass`: mark as the bypass parameter (BoolParameter only). A host's
 ///   own bypass button sets it, so the plugin keeps processing (and
 ///   receiving MIDI) while bypassed; see `BoolParameter::bypass()`
-/// - `group = "..."`: visual grouping in the DAW without a nested group
+/// - `group = "..."`: visual grouping in the DAW without a nested group.
+///   In a `#[beamer::group]` it is a group inside that group
 ///
 /// The generated `Default` takes each parameter from these: every parameter
 /// needs a name, a default and a range (or a kind with one), unless the
@@ -143,8 +144,8 @@ mod validate;
 ///
 /// - `#[beamer::model(no_default)]`: generate no `Default`, for a model
 ///   with a plain field that has none or a parameter set up by hand. Write
-///   `Default` yourself and call `assign_ids("")` on the value before
-///   returning it, also `set_group_ids()` when it has nested or flat groups.
+///   `Default` yourself and call `assign_ids("")` and then
+///   `set_group_ids()` on the value before returning it.
 ///
 /// # Example
 ///
@@ -239,8 +240,11 @@ pub fn handler(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// The model holds it in a field with `#[nested(group = "...")]`. It takes
 /// the same field attributes and options as [`macro@model`] and generates
-/// the same code, except `WebViewDispatch`: the calls of the web UI go to
-/// the model.
+/// the same code, except `WebViewDispatch` (the calls of the web UI go to
+/// the model) and the constants of the group ids, which depend on the field
+/// it sits in. A flat group of its parameters (`group = "..."`) is a group
+/// inside its own, with the path of its name behind the field
+/// (`osc1/Tuning`).
 ///
 /// # Example
 ///

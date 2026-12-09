@@ -182,8 +182,12 @@ fn check_no_group_id_collisions(ir: &ModelIR) -> syn::Result<()> {
 }
 
 /// Check that no two flat groups give the same constant name, as "My Group"
-/// and "my_group" do (`PARAMETER_GROUP_MY_GROUP`).
+/// and "my_group" do (`PARAMETER_GROUP_MY_GROUP`). A nested group has no
+/// constants.
 fn check_unique_group_const_names(ir: &ModelIR) -> syn::Result<()> {
+    if !ir.generate_group_consts {
+        return Ok(());
+    }
     let mut seen: HashMap<String, &str> = HashMap::new();
     for parameter in ir.parameter_fields() {
         let Some(group) = &parameter.attributes.group else {

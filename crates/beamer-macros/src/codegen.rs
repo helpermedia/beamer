@@ -36,13 +36,17 @@ pub fn generate(ir: &ModelIR) -> TokenStream {
 }
 
 /// The id of the group at `path` (see `beamer_core::parameter_groups::group_id`):
-/// the name of a flat group, the field of a nested one.
+/// the name of a flat group of the root, the field of a nested one.
 fn group_id_expr(path: &str) -> TokenStream {
     quote! { ::beamer::core::parameter_groups::group_id(#path) }
 }
 
-/// Generate group ID constants for each nested field and flat group.
+/// Generate group ID constants for each nested field and flat group of a
+/// model. A nested group gets none: its ids depend on the field it sits in.
 fn generate_group_consts(ir: &ModelIR) -> TokenStream {
+    if !ir.generate_group_consts {
+        return quote! {};
+    }
     let struct_name = &ir.struct_name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
@@ -93,190 +97,62 @@ fn generate_group_consts(ir: &ModelIR) -> TokenStream {
     }
 }
 
-/// Generate the `ParameterGroups` trait implementation.
-///
-/// For structs with nested groups or flat groups, this generates unit discovery
-/// that includes both flat groups and deeply nested ones.
+/// Generate the `ParameterGroups` trait implementation: the root, then the
+/// groups that `collect_groups()` lists from the root.
 fn generate_groups_impl(ir: &ModelIR) -> TokenStream {
     let struct_name = &ir.struct_name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
-    let flat_groups = ir.flat_group_names();
-    let has_flat_groups = !flat_groups.is_empty();
-    let has_nested = ir.has_nested();
-
-    if !has_flat_groups && !has_nested {
-        // No groups at all = use default ParameterGroups impl (root only)
+    if !ir.has_flat_groups() && !ir.has_nested() {
+        // No groups at all: the default lists the root alone.
         return quote! {
             impl #impl_generics ::beamer::core::parameter_groups::ParameterGroups for #struct_name #ty_generics #where_clause {}
         };
     }
 
-    if has_nested {
-        // Flat and nested groups in the order of the fields: a flat group
-        // where its first parameter is, a nested group at its field with
-        // the groups inside it right after it. VST3 units and AUv2 clumps
-        // are numbered in this order.
-        let mut seen_flat = std::collections::HashSet::new();
-        let mut nested_index = 0usize;
-        let mut pushes: Vec<TokenStream> = Vec::new();
-        for field in &ir.fields {
-            match field {
-                crate::ir::FieldIR::Parameter(parameter) => {
-                    if let Some(group_name) = &parameter.attributes.group {
-                        if seen_flat.insert(group_name.as_str()) {
-                            let group_id = group_id_expr(group_name);
-                            pushes.push(quote! {
-                                groups.push(::beamer::core::parameter_groups::GroupInfo::new(
-                                    #group_id,
-                                    #group_name,
-                                    ::beamer::core::parameter_groups::ROOT_GROUP_ID,
-                                ));
-                            });
-                        }
-                    }
-                }
-                crate::ir::FieldIR::Nested(_) => {
-                    let index = nested_index;
-                    nested_index += 1;
-                    pushes.push(quote! {
-                        if let Some((field, name, nested)) = Parameters::nested_group(self, #index) {
-                            let id = ::beamer::core::parameter_groups::group_id(field);
-                            groups.push(::beamer::core::parameter_groups::GroupInfo::new(
-                                id,
-                                name,
-                                ::beamer::core::parameter_groups::ROOT_GROUP_ID,
-                            ));
-                            nested.collect_groups(&mut groups, field, id);
-                        }
-                    });
-                }
-                _ => {}
+    let collect = quote! {
+        let mut groups: Vec<::beamer::core::parameter_groups::GroupInfo> = Vec::new();
+        ::beamer::core::parameter_types::Parameters::collect_groups(
+            self,
+            &mut groups,
+            "",
+            ::beamer::core::parameter_groups::ROOT_GROUP_ID,
+        );
+    };
+
+    quote! {
+        impl #impl_generics ::beamer::core::parameter_groups::ParameterGroups for #struct_name #ty_generics #where_clause {
+            fn group_count(&self) -> usize {
+                #collect
+                // The root, then the groups.
+                1 + groups.len()
             }
-        }
-        let collect = quote! {
-            use ::beamer::core::parameter_types::Parameters;
-            let mut groups: Vec<::beamer::core::parameter_groups::GroupInfo> = Vec::new();
-            #(#pushes)*
-        };
 
-        quote! {
-            impl #impl_generics ::beamer::core::parameter_groups::ParameterGroups for #struct_name #ty_generics #where_clause {
-                fn group_count(&self) -> usize {
-                    #collect
-                    // The root, then the groups.
-                    1 + groups.len()
+            fn group_info(&self, index: usize) -> Option<::beamer::core::parameter_groups::GroupInfo> {
+                if index == 0 {
+                    return Some(::beamer::core::parameter_groups::GroupInfo::root());
                 }
-
-                fn group_info(&self, index: usize) -> Option<::beamer::core::parameter_groups::GroupInfo> {
-                    if index == 0 {
-                        return Some(::beamer::core::parameter_groups::GroupInfo::root());
-                    }
-                    #collect
-                    groups.get(index - 1).cloned()
-                }
-            }
-        }
-    } else {
-        // Only flat groups, no nesting: their entries in the order of first use.
-        let flat_group_count = flat_groups.len();
-        let flat_group_infos: Vec<TokenStream> = flat_groups
-            .iter()
-            .enumerate()
-            .map(|(idx, group_name)| {
-                let group_id = group_id_expr(group_name);
-                // All flat groups are children of the root.
-                quote! {
-                    #idx => Some(::beamer::core::parameter_groups::GroupInfo {
-                        id: #group_id,
-                        name: #group_name,
-                        parent_id: ::beamer::core::parameter_groups::ROOT_GROUP_ID,
-                    }),
-                }
-            })
-            .collect();
-
-        quote! {
-            impl #impl_generics ::beamer::core::parameter_groups::ParameterGroups for #struct_name #ty_generics #where_clause {
-                fn group_count(&self) -> usize {
-                    // The root, then the flat groups.
-                    1 + #flat_group_count
-                }
-
-                fn group_info(&self, index: usize) -> Option<::beamer::core::parameter_groups::GroupInfo> {
-                    if index == 0 {
-                        return Some(::beamer::core::parameter_groups::GroupInfo::root());
-                    }
-
-                    let flat_idx = index - 1;
-                    match flat_idx {
-                        #(#flat_group_infos)*
-                        _ => None,
-                    }
-                }
+                #collect
+                groups.get(index - 1).cloned()
             }
         }
     }
 }
 
-/// Generate the `set_group_ids()` method for initializing parameter group IDs.
-///
-/// This handles both flat groups (group="...") and nested groups (#[nested(...)]).
-/// For flat groups, it sets group_id directly on the parameters based on their group.
-/// For nested groups, it uses the recursive `assign_group_ids` method.
+/// Generate `set_group_ids()`, which gives every parameter its group with
+/// the struct as the root.
 fn generate_set_group_ids(ir: &ModelIR) -> TokenStream {
     let struct_name = &ir.struct_name;
     let (impl_generics, ty_generics, where_clause) = ir.generics.split_for_impl();
 
-    let flat_groups = ir.flat_group_names();
-    let has_flat_groups = !flat_groups.is_empty();
-    let has_nested = ir.has_nested();
-
-    if !has_flat_groups && !has_nested {
-        // No groups at all = no-op set_group_ids
-        return quote! {
-            impl #impl_generics #struct_name #ty_generics #where_clause {
-                /// Initialize group IDs for parameters.
-                ///
-                /// No groups in this struct, so this is a no-op.
-                pub fn set_group_ids(&mut self) {}
-            }
-        };
-    }
-
-    // Generate statements to set group_id on parameters with flat groups
-    let flat_group_assignments: Vec<TokenStream> = ir
-        .parameter_fields()
-        .filter_map(|parameter| {
-            parameter.attributes.group.as_ref().map(|group_name| {
-                let field = &parameter.field_name;
-                let group_id = group_id_expr(group_name);
-                quote! {
-                    self.#field.set_group_id(#group_id);
-                }
-            })
-        })
-        .collect();
-
-    let nested_init = if has_nested {
-        quote! {
-            use ::beamer::core::parameter_types::Parameters;
-            self.assign_group_ids("");
-        }
-    } else {
-        quote! {}
-    };
-
     quote! {
         impl #impl_generics #struct_name #ty_generics #where_clause {
-            /// Initialize group IDs for all parameters.
+            /// Give every parameter its group, this struct being the root.
             ///
-            /// This method assigns group IDs to parameters with `group` attributes
-            /// and recursively assigns group IDs to nested parameter groups.
             /// A group's id is the hash of its path (see
             /// `beamer::core::parameter_groups::group_id`); 0 is the root.
-            ///
-            /// Call this once after construction to set up the group hierarchy.
+            /// The generated `Default` calls this; a hand-written one calls
+            /// it once after `assign_ids("")`.
             ///
             /// # Example
             ///
@@ -285,10 +161,11 @@ fn generate_set_group_ids(ir: &ModelIR) -> TokenStream {
             /// model.set_group_ids();
             /// ```
             pub fn set_group_ids(&mut self) {
-                // Set group IDs for flat groups
-                #(#flat_group_assignments)*
-                // Initialize nested groups
-                #nested_init
+                ::beamer::core::parameter_types::Parameters::assign_group_ids(
+                    self,
+                    "",
+                    ::beamer::core::parameter_groups::ROOT_GROUP_ID,
+                );
             }
         }
     }
@@ -303,7 +180,8 @@ fn generate_parameters_impl(ir: &ModelIR) -> TokenStream {
     let iter_impl = generate_iter(ir);
     let by_id_impl = generate_by_id(ir);
     let assign_ids_impl = generate_assign_ids(ir);
-    let set_all_group_ids_impl = generate_set_all_group_ids(ir);
+    let assign_group_ids_impl = generate_assign_group_ids(ir);
+    let collect_groups_impl = generate_collect_groups(ir);
     let set_middle_c_impl = generate_set_middle_c(ir);
     let nested_discovery_impl = generate_nested_discovery(ir);
     let set_sample_rate_impl = generate_set_sample_rate(ir);
@@ -326,7 +204,9 @@ fn generate_parameters_impl(ir: &ModelIR) -> TokenStream {
 
             #assign_ids_impl
 
-            #set_all_group_ids_impl
+            #assign_group_ids_impl
+
+            #collect_groups_impl
 
             #set_middle_c_impl
 
@@ -341,27 +221,130 @@ fn generate_parameters_impl(ir: &ModelIR) -> TokenStream {
     }
 }
 
-/// Generate the `set_all_group_ids()` method for the Parameters trait.
-fn generate_set_all_group_ids(ir: &ModelIR) -> TokenStream {
-    if ir.parameter_count() == 0 {
-        // No direct parameters = use default no-op
+/// The path of a flat group or a nested field behind `prefix`, the path of
+/// the struct at run time.
+fn path_expr(segment: &str) -> TokenStream {
+    quote! { ::beamer::core::state_format::join_path(prefix, #segment) }
+}
+
+/// Generate `assign_group_ids()`: a parameter goes into its flat group or
+/// into the group of this struct, a nested group gets the id of its path.
+fn generate_assign_group_ids(ir: &ModelIR) -> TokenStream {
+    if ir.parameter_count() == 0 && !ir.has_nested() {
+        // Nothing to give a group: use the default.
         return quote! {};
     }
 
-    // Generate statements to set group_id on each direct parameter field
-    let assignments: Vec<TokenStream> = ir
+    // The id of each flat group, once.
+    let flat_groups = ir.flat_group_names();
+    let flat_group_var = |name: &str| {
+        let index = flat_groups.iter().position(|group| *group == name).expect("a listed flat group");
+        syn::Ident::new(&format!("flat_group_{index}"), proc_macro2::Span::call_site())
+    };
+    let flat_group_ids: Vec<TokenStream> = flat_groups
+        .iter()
+        .map(|name| {
+            let var = flat_group_var(name);
+            let path = path_expr(name);
+            quote! {
+                let #var = ::beamer::core::parameter_groups::group_id(&#path);
+            }
+        })
+        .collect();
+
+    let parameter_assignments: Vec<TokenStream> = ir
         .parameter_fields()
         .map(|parameter| {
             let field = &parameter.field_name;
+            match &parameter.attributes.group {
+                Some(name) => {
+                    let var = flat_group_var(name);
+                    quote! { self.#field.set_group_id(#var); }
+                }
+                None => quote! { self.#field.set_group_id(group_id); },
+            }
+        })
+        .collect();
+
+    let nested_assignments: Vec<TokenStream> = ir
+        .nested_fields()
+        .map(|nested| {
+            let field = &nested.field_name;
+            let segment = syn::ext::IdentExt::unraw(&nested.field_name).to_string();
+            let path = path_expr(&segment);
             quote! {
-                self.#field.set_group_id(group_id);
+                {
+                    let path = #path;
+                    let id = ::beamer::core::parameter_groups::group_id(&path);
+                    ::beamer::core::parameter_types::Parameters::assign_group_ids(&mut self.#field, &path, id);
+                }
             }
         })
         .collect();
 
     quote! {
-        fn set_all_group_ids(&mut self, group_id: ::beamer::core::parameter_groups::GroupId) {
-            #(#assignments)*
+        fn assign_group_ids(&mut self, prefix: &str, group_id: ::beamer::core::parameter_groups::GroupId) {
+            #(#flat_group_ids)*
+            #(#parameter_assignments)*
+            #(#nested_assignments)*
+        }
+    }
+}
+
+/// Generate `collect_groups()`: the flat groups and the nested groups of
+/// this struct in the order of the fields, a flat group where its first
+/// parameter is, a nested group at its field with the groups inside it
+/// right after it. VST3 units and AUv2 clumps are numbered in this order.
+fn generate_collect_groups(ir: &ModelIR) -> TokenStream {
+    if !ir.has_flat_groups() && !ir.has_nested() {
+        // No groups: use the default, which adds none.
+        return quote! {};
+    }
+
+    let mut seen_flat = std::collections::HashSet::new();
+    let mut pushes: Vec<TokenStream> = Vec::new();
+    for field in &ir.fields {
+        match field {
+            FieldIR::Parameter(parameter) => {
+                if let Some(name) = &parameter.attributes.group {
+                    if seen_flat.insert(name.as_str()) {
+                        let path = path_expr(name);
+                        pushes.push(quote! {
+                            groups.push(::beamer::core::parameter_groups::GroupInfo::new(
+                                ::beamer::core::parameter_groups::group_id(&#path),
+                                #name,
+                                parent_id,
+                            ));
+                        });
+                    }
+                }
+            }
+            FieldIR::Nested(nested) => {
+                let field = &nested.field_name;
+                let segment = syn::ext::IdentExt::unraw(&nested.field_name).to_string();
+                let path = path_expr(&segment);
+                let name = &nested.group_name;
+                pushes.push(quote! {
+                    {
+                        let path = #path;
+                        let id = ::beamer::core::parameter_groups::group_id(&path);
+                        groups.push(::beamer::core::parameter_groups::GroupInfo::new(id, #name, parent_id));
+                        ::beamer::core::parameter_types::Parameters::collect_groups(&self.#field, groups, &path, id);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    quote! {
+        fn collect_groups(
+            &self,
+            groups: &mut Vec<::beamer::core::parameter_groups::GroupInfo>,
+            prefix: &str,
+            parent_id: ::beamer::core::parameter_groups::GroupId,
+        ) {
+            #(#pushes)*
         }
     }
 }
@@ -1245,15 +1228,6 @@ fn generate_default_impl(ir: &ModelIR) -> TokenStream {
         })
         .collect();
 
-    // Add set_group_ids() call if there are groups (flat or nested)
-    let group_id_init = if ir.has_nested() || ir.has_flat_groups() {
-        quote! {
-            this.set_group_ids();
-        }
-    } else {
-        quote! {}
-    };
-
     quote! {
         impl #impl_generics Default for #struct_name #ty_generics #where_clause {
             fn default() -> Self {
@@ -1261,7 +1235,7 @@ fn generate_default_impl(ir: &ModelIR) -> TokenStream {
                     #(#field_inits),*
                 };
                 ::beamer::core::parameter_types::Parameters::assign_ids(&mut this, "");
-                #group_id_init
+                this.set_group_ids();
                 this
             }
         }

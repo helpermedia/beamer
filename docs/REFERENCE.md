@@ -244,7 +244,7 @@ A model or group needs at least one `#[parameter]`, `#[nested]`, `#[state]`, `#[
 
 A field cannot have `#[cfg]`: the attribute runs before `#[cfg]` is applied to the fields, so put the whole struct behind the `#[cfg]` instead.
 
-**Writing `Default` yourself:** a model with a plain field whose type has no `Default`, or with a parameter that is set up by hand, uses `#[beamer::model(no_default)]` (or `#[beamer::group(no_default)]`). Your `Default` then has to do what the generated one does after building the value: call `assign_ids("")` to give the parameters their ids and `set_group_ids()` to give them their groups.
+**Writing `Default` yourself:** a model with a plain field whose type has no `Default`, or with a parameter that is set up by hand, uses `#[beamer::model(no_default)]` (or `#[beamer::group(no_default)]`). Your `Default` then has to do what the generated one does after building the value: call `assign_ids("")` to give the parameters their ids and `set_group_ids()` to give them their groups. The attributes decide both: `assign_ids` replaces what `with_id` set and `set_group_ids()` what `with_group` set, putting a parameter without `group` into the group of its struct.
 
 ```rust
 #[beamer::model(no_default)]
@@ -282,7 +282,7 @@ impl Default for SamplerModel {
 | `default = <value>` | Default value (float, int or bool) | For Default (see above) |
 | `range = start..=end` | Value range | For Default (see above) |
 | `kind = "..."` | Unit type (see below) | Optional |
-| `group = "..."` | Visual grouping without a nested group | Optional |
+| `group = "..."` | Visual grouping without a nested group; in a `#[beamer::group]` a group inside that group | Optional |
 | `short_name = "..."` | Short name for constrained UIs | Optional |
 | `step = <value>` | Discrete step size (FloatParameter only): values snap to the steps and show their decimals | Optional |
 | `smoothing = "exp:5.0"` | Parameter smoothing (`exp` or `linear`, FloatParameter only) | Optional |
@@ -386,7 +386,7 @@ Every parameter type has builder methods for customization. Chain these after co
 | `.with_id(id)` | Set parameter ID (the macro sets it from the path) |
 | `.with_string_id(id)` | Set the string ID (the macro sets it from the path) |
 | `.with_short_name(name)` | Short name for constrained UIs |
-| `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`) |
+| `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`; the macro sets it from the `group` attribute and the path) |
 | `.with_unit(unit)` | Unit type hint for AU hosts (`ParameterUnit`) |
 | `.with_step_size(size)` | Enable discrete stepping (e.g., 0.5 dB increments): values snap to the steps and show their decimals |
 | `.with_precision(n)` | Display precision (decimal places) |
@@ -402,7 +402,7 @@ Every parameter type has builder methods for customization. Chain these after co
 | `.with_id(id)` | Set parameter ID (the macro sets it from the path) |
 | `.with_string_id(id)` | Set the string ID (the macro sets it from the path) |
 | `.with_short_name(name)` | Short name for constrained UIs |
-| `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`) |
+| `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`; the macro sets it from the `group` attribute and the path) |
 | `.with_unit(unit)` | Unit type hint for AU hosts (`ParameterUnit`) |
 | `.with_precision(n)` | Display precision (for Float formatter) |
 | `.with_formatter(fmt)` | Replace formatter entirely |
@@ -625,7 +625,32 @@ pub struct EnvelopeGroup {
 
 With declarative attributes, `set_group_ids()` is called automatically in the generated `Default` implementation.
 
-A group's id, which AUv3 hosts see in the key path of a parameter, is the FNV-1a hash of its path kept to 31 bits: the name of a flat group, the field path of a nested group (`filter`, or `osc1/filter` one level down). The macro gives the ids as constants, which hold when the struct is the root of the plugin: `SynthesizerModel::GROUP_FILTER` for the nested field `filter`, `PARAMETER_GROUP_FILTER` for a flat group named "Filter". The constant of a flat group keeps the letters and digits of its name in capitals, with one underscore for each run of other characters ("Amp & Filter" gives `PARAMETER_GROUP_AMP_FILTER`). An empty or blank group name, a name without a letter or digit and two names with one constant ("My Group" and "my_group") are compile errors. Adding, removing or moving a group leaves the ids of the other groups alone (a nested group that moves takes the groups inside it along, which get new paths). Renaming a flat group or the field of a nested group gives it another id; the display name of a nested group can change freely. Two groups with one id, a group with id 0 (the root) and a parameter in a group the plugin does not list are refused like parameter ids that clash (see below). VST3 hosts get the groups as units numbered 1, 2, 3 in the order the groups are declared (a flat group where its first parameter is, a nested group with the groups inside it right after it), as Cubase shows units in the order of their ids. The units keep the nesting; hosts record automation by parameter id, not by unit. AUv2 hosts get the groups as clumps, numbered the same way. Clumps do not nest, so a group inside a group becomes a clump of its own, named by the path of its group names ("Osc 1 / Envelope"). AUv3 hosts get the groups one level deep with the same names, as Apple's generic view for an AUv3 (`AUGenericViewController`) crashes on a group inside a group. There a group without parameters of its own is left out. The AUv3 groups come in the order of their first parameters. The parameters are listed in the order of the fields: a nested group's parameters where its field is, a flat group's parameters together where its first parameter is.
+A flat group works in a nested group too: there it is a group inside the nested one. An oscillator whose tuning parameters form a group shows "Tuning" under "Osc 1" and again under "Osc 2":
+
+```rust
+#[beamer::group]
+pub struct OscGroup {
+    #[parameter(id = "shape", name = "Shape", default = 0.5, range = 0.0..=1.0)]
+    pub shape: FloatParameter,
+
+    #[parameter(id = "pitch", name = "Pitch", default = 0, range = -24..=24, group = "Tuning")]
+    pub pitch: IntParameter,
+
+    #[parameter(id = "fine", name = "Fine", default = 0.0, range = -1.0..=1.0, group = "Tuning")]
+    pub fine: FloatParameter,
+}
+
+#[beamer::model]
+pub struct DualOscModel {
+    #[nested(group = "Osc 1")]
+    pub osc1: OscGroup,
+
+    #[nested(group = "Osc 2")]
+    pub osc2: OscGroup,
+}
+```
+
+A group's id, which AUv3 hosts see in the key path of a parameter, is the FNV-1a hash of its path kept to 31 bits: the name of a flat group behind the path of its struct (`Filter` in the model, `osc1/Tuning` in the nested field `osc1`), the field path of a nested group (`filter`, or `osc1/filter` one level down). `#[beamer::model]` gives the ids of its groups as constants, which hold when the model is the root of the plugin: `SynthesizerModel::GROUP_FILTER` for the nested field `filter`, `PARAMETER_GROUP_FILTER` for a flat group named "Filter". A `#[beamer::group]` has no constants, as the ids of its groups depend on the field it sits in. The constant of a flat group keeps the letters and digits of its name in capitals, with one underscore for each run of other characters ("Amp & Filter" gives `PARAMETER_GROUP_AMP_FILTER`). An empty or blank group name, a name without a letter or digit and, in a model, two names with one constant ("My Group" and "my_group") are compile errors. Adding, removing or moving a group leaves the ids of the other groups alone (a nested group that moves takes the groups inside it along, which get new paths). Renaming a flat group or the field of a nested group gives it another id; the display name of a nested group can change freely. Two groups with one id, a group with id 0 (the root) and a parameter in a group the plugin does not list are refused like parameter ids that clash (see below). VST3 hosts get the groups as units numbered 1, 2, 3 in the order the groups are declared (a flat group where its first parameter is, a nested group with the groups inside it right after it), as Cubase shows units in the order of their ids. The units keep the nesting; hosts record automation by parameter id, not by unit. AUv2 hosts get the groups as clumps, numbered the same way. Clumps do not nest, so a group inside a group becomes a clump of its own, named by the path of its group names ("Osc 1 / Envelope"). AUv3 hosts get the groups one level deep with the same names, as Apple's generic view for an AUv3 (`AUGenericViewController`) crashes on a group inside a group. There a group without parameters of its own is left out. The AUv3 groups come in the order of their first parameters. The parameters are listed in the order of the fields: a nested group's parameters where its field is, a flat group's parameters together where its first parameter is.
 
 #### Parameter Ids
 
@@ -656,7 +681,7 @@ pub osc1: OscGroup,
 pub osc2: OscGroup,
 ```
 
-Paths use the name of the field, not the display name of its group, so renaming a nested group changes nothing for hosts and saved states. Renaming a field or a parameter id does: a host no longer finds its automation and a saved state no longer finds its value. A flat group is different from a nested one: its name is its path, so renaming it gives its parameters another group id.
+Paths use the name of the field, not the display name of its group, so renaming a nested group changes nothing for hosts and saved states. Renaming a field or a parameter id does: a host no longer finds its automation and a saved state no longer finds its value. A flat group is different from a nested one: its name is part of its path (the whole path in the model), so renaming it gives its parameters another group id.
 
 The generated `Default` gives all parameters their ids with `assign_ids("")`. A hand-written `Default` (with `no_default`) calls `assign_ids("")` and `set_group_ids()` itself.
 

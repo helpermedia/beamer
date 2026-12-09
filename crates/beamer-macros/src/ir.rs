@@ -181,6 +181,11 @@ pub struct ModelIR {
     /// Whether to generate `WebViewDispatch`: for the model of a plugin,
     /// not for a nested group.
     pub generate_dispatch: bool,
+    /// Whether to generate the constants of the group ids
+    /// (`PARAMETER_GROUP_*`, `GROUP_*`): for a model, which can be the
+    /// root of a plugin, not for a nested group, whose ids depend on the
+    /// field it sits in.
+    pub generate_group_consts: bool,
 }
 
 /// A single field of a model or of a nested group.

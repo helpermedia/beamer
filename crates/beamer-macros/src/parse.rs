@@ -81,6 +81,7 @@ pub fn parse(input: DeriveInput, macro_name: &str) -> syn::Result<ModelIR> {
         span: Span::call_site(),
         generate_default: true,
         generate_dispatch: false,
+        generate_group_consts: false,
     })
 }
 
@@ -343,7 +344,7 @@ fn parse_parameter_field(field: &Field, attr: &syn::Attribute) -> syn::Result<Pa
                     &value,
                     format!(
                         "the group \"{group}\" needs a letter or digit: \
-                         its constant `PARAMETER_GROUP_...` is named after them"
+                         in a model its constant `PARAMETER_GROUP_...` is named after them"
                     ),
                 ));
             }

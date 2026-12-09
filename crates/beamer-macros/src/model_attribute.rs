@@ -68,8 +68,9 @@ fn generate(kind: Kind, attr: TokenStream, input: &DeriveInput) -> syn::Result<T
     let options = Options::parse(kind, attr)?;
     refuse_cfg_fields(kind, input)?;
     let mut ir = parse::parse(input.clone(), kind.name())?;
-    validate::validate(&ir)?;
     ir.generate_dispatch = matches!(kind, Kind::Model);
+    ir.generate_group_consts = matches!(kind, Kind::Model);
+    validate::validate(&ir)?;
     if options.no_default {
         ir.generate_default = false;
     } else if let Some(field) = ir.parameter_fields().find(|field| !field.has_declarative_attributes()) {
@@ -306,5 +307,37 @@ mod tests {
             error.starts_with("the groups \"My Group\" and \"my_group\" both give the constant `PARAMETER_GROUP_MY_GROUP`"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn test_nested_group_has_no_group_constants() {
+        // The ids of a nested group's groups depend on the field it sits
+        // in, so it has no constants, nor a clash of constant names.
+        let input: DeriveInput = syn::parse_quote! {
+            struct Osc {
+                #[parameter(id = "a", name = "A", default = 0.5, range = 0.0..=1.0, group = "My Group")]
+                a: FloatParameter,
+                #[parameter(id = "b", name = "B", default = 0.5, range = 0.0..=1.0, group = "my_group")]
+                b: FloatParameter,
+                #[nested(group = "Envelope")]
+                envelope: EnvelopeGroup,
+            }
+        };
+        let tokens = generate(Kind::Group, quote!(), &input).expect("no error").to_string();
+        assert!(!tokens.contains("PARAMETER_GROUP_"), "{tokens}");
+        assert!(!tokens.contains("GROUP_ENVELOPE"), "{tokens}");
+
+        // A model with the same fields has them, once the names differ.
+        let input: DeriveInput = syn::parse_quote! {
+            struct Osc {
+                #[parameter(id = "a", name = "A", default = 0.5, range = 0.0..=1.0, group = "My Group")]
+                a: FloatParameter,
+                #[nested(group = "Envelope")]
+                envelope: EnvelopeGroup,
+            }
+        };
+        let tokens = generate(Kind::Model, quote!(), &input).expect("no error").to_string();
+        assert!(tokens.contains("PARAMETER_GROUP_MY_GROUP"), "{tokens}");
+        assert!(tokens.contains("GROUP_ENVELOPE"), "{tokens}");
     }
 }

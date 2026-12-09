@@ -12,8 +12,9 @@
 //!
 //! # Example
 //!
-//! A flat group ("Filter") has the id of its name, a nested group (the
-//! field `envelope`) the id of its field path:
+//! A flat group ("Filter") of the root has the id of its name, a nested
+//! group (the field `envelope`) the id of its field path. A flat group
+//! inside a nested one has its name behind that path (`envelope/Shape`):
 //!
 //! ```text
 //! Root (id 0)
@@ -22,7 +23,9 @@
 //! │   └── resonance
 //! └── Envelope (id group_id("envelope"))
 //!     ├── attack
-//!     └── release
+//!     ├── release
+//!     └── Shape (id group_id("envelope/Shape"))
+//!         └── curve
 //! ```
 
 /// Parameter group ID type.
@@ -35,7 +38,9 @@ pub type GroupId = i32;
 /// 31 bits so that it is positive.
 ///
 /// The path of a flat group (`group = "Filter"` on its parameters) is its
-/// name. The path of a nested group is the path of its field, as in the
+/// name behind the path of the struct that holds it: `"Filter"` in the
+/// root, `"osc1/Tuning"` for `group = "Tuning"` in the nested field
+/// `osc1`. The path of a nested group is the path of its field, as in the
 /// ids of its parameters: `"filter"`, or `"filter/lfo"` for the field
 /// `lfo` inside it. So a group keeps its id when other groups are added,
 /// removed or moved. AUv3 hosts see it in the key paths of the parameters
@@ -86,20 +91,22 @@ impl GroupInfo {
 
 /// Trait for querying parameter group hierarchy.
 ///
-/// Implemented automatically by `#[beamer::model]` and `#[beamer::group]` when nested groups are present.
-/// Provides information about parameter groups for DAW display.
+/// Implemented automatically by `#[beamer::model]` and `#[beamer::group]`,
+/// from the groups `Parameters::collect_groups` lists for the struct as
+/// the root. Provides information about parameter groups for DAW display.
 ///
-/// The ids of nested groups come from their paths at runtime (see
+/// The ids of the groups come from their paths at runtime (see
 /// [`group_id`]), so the same nested group type can appear in several
-/// fields with different parent groups.
+/// fields with different parent groups, also with the flat groups inside
+/// it.
 ///
 /// A host may ask for the groups from one of its own threads while audio
 /// runs. Implementations may only read immutable data.
 pub trait ParameterGroups {
     /// Total number of groups (including root).
     ///
-    /// Returns 1 if there are no groups (just the root group).
-    /// For nested groups, this returns 1 + total nested groups (including deeply nested).
+    /// Returns 1 if there are no groups (just the root group), otherwise 1
+    /// plus every group, flat and nested, at any depth.
     fn group_count(&self) -> usize {
         1 // Default: only root group
     }

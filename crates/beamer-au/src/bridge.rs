@@ -2163,8 +2163,8 @@ pub extern "C" fn beamer_au_get_parameter_value_string(
 
 /// Get the number of parameter groups (including root group).
 ///
-/// Returns 1 if there are no explicit groups (just the root group).
-/// For nested groups, returns 1 + total nested groups.
+/// Returns 1 if there are no explicit groups (just the root group),
+/// otherwise 1 plus every group, flat and nested, at any depth.
 ///
 /// # Safety
 ///

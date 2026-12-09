@@ -250,21 +250,26 @@ pub fn check_unique_ids(parameters: &dyn Parameters) -> Result<(), String> {
     }
 
     // The groups by their ids, a nested group also by its field path when
-    // its id and name match a nested field.
+    // its id and name match a nested field, a flat group inside a nested
+    // one by the name of that group.
     let mut nested = Vec::new();
     nested_group_paths(parameters, "", &mut nested);
-    let mut groups: Vec<(GroupId, String)> = (1..parameters.group_count())
-        .filter_map(|index| parameters.group_info(index))
+    let listed: Vec<GroupInfo> =
+        (1..parameters.group_count()).filter_map(|index| parameters.group_info(index)).collect();
+    let mut groups: Vec<(GroupId, String)> = listed
+        .iter()
         .map(|group| {
             let field = nested.iter().position(|(path, name)| {
                 *name == group.name && crate::parameter_groups::group_id(path) == group.id
             });
-            match field {
-                Some(position) => {
+            let parent = listed.iter().find(|parent| parent.id == group.parent_id && group.parent_id != ROOT_GROUP_ID);
+            match (field, parent) {
+                (Some(position), _) => {
                     let (path, _) = nested.remove(position);
                     (group.id, format!("\"{}\" (field {})", group.name, path))
                 }
-                None => (group.id, format!("\"{}\"", group.name)),
+                (None, Some(parent)) => (group.id, format!("\"{}\" (in \"{}\")", group.name, parent.name)),
+                (None, None) => (group.id, format!("\"{}\"", group.name)),
             }
         })
         .collect();
@@ -388,14 +393,6 @@ pub trait Parameters: Send + Sync + ParameterGroups {
     /// nested, so it can be nested in one field only.
     fn assign_ids(&mut self, _prefix: &str) {}
 
-    /// Set group ID for all direct parameters in this collection.
-    ///
-    /// Called by parent structs when initializing nested parameter groups.
-    /// The default implementation does nothing (for structs without nested groups).
-    fn set_all_group_ids(&mut self, _group_id: GroupId) {
-        // Default: no-op (macro generates override for parameter-containing structs)
-    }
-
     /// Name notes with `middle_c` in every parameter that shows a MIDI note
     /// number as its name (`kind = "note_number"`), also in nested groups.
     ///
@@ -436,52 +433,51 @@ pub trait Parameters: Send + Sync + ParameterGroups {
         None
     }
 
-    /// Recursively give the parameters of all nested groups their group ids.
+    /// Give every parameter of this struct and of its nested groups its
+    /// group.
     ///
-    /// A nested group's id is the [`group_id`](crate::parameter_groups::group_id)
-    /// of its path: its field name behind `prefix`, the path of this struct
-    /// (empty for the root).
+    /// The struct sits at the path `prefix` (empty for the root) in the
+    /// group `group_id` (the root group for the root). A parameter of its
+    /// own goes into that group, or into its flat group (`group = "Tuning"`),
+    /// whose path is its name behind `prefix` (`osc1/Tuning`). A nested
+    /// group's path is its field behind `prefix`. A group's id is the
+    /// [`group_id`](crate::parameter_groups::group_id) of its path.
     ///
-    /// # Example
+    /// `#[beamer::model]` and `#[beamer::group]` generate this. Their
+    /// `set_group_ids()` calls it on the root as `assign_group_ids("",
+    /// ROOT_GROUP_ID)`, which the generated `Default` does.
     ///
-    /// ```ignore
-    /// // Called by set_group_ids() on the top-level struct:
-    /// self.assign_group_ids("");
-    /// ```
-    fn assign_group_ids(&mut self, prefix: &str) {
+    /// The default gives the nested groups theirs. It leaves the parameters
+    /// of this struct alone, for hand-written implementations that set
+    /// their groups themselves (`with_group`).
+    fn assign_group_ids(&mut self, prefix: &str, _group_id: GroupId) {
         for i in 0..self.nested_count() {
             if let Some((field, _, nested)) = self.nested_group_mut(i) {
                 let path = join_path(prefix, field);
                 let group_id = crate::parameter_groups::group_id(&path);
-
-                // Set group ID on all direct parameters in this nested group.
-                nested.set_all_group_ids(group_id);
-
-                // Recurse into the groups nested in it.
-                nested.assign_group_ids(&path);
+                nested.assign_group_ids(&path, group_id);
             }
         }
     }
 
-    /// Collect all group infos from nested groups recursively.
+    /// Add the groups of this struct to `groups`, in the order of the
+    /// fields: a flat group where its first parameter is, a nested group
+    /// at its field with the groups inside it right after it.
     ///
-    /// This is used by the `ParameterGroups` trait implementation to build the
-    /// complete list of groups for the DAW.
+    /// `prefix` is the path of this struct (empty for the root) and
+    /// `parent_id` its group, the parent of the groups it adds (see
+    /// [`assign_group_ids`](Self::assign_group_ids) for the paths). The
+    /// `ParameterGroups` that `#[beamer::model]` and `#[beamer::group]`
+    /// generate lists the root and then these.
     ///
-    /// # Arguments
-    ///
-    /// * `groups` - Vector to append GroupInfo entries to
-    /// * `prefix` - The path of this struct, empty for the root
-    /// * `parent_id` - The group id of this struct, the parent of its nested groups
+    /// The default adds the nested groups, for hand-written
+    /// implementations.
     fn collect_groups(&self, groups: &mut Vec<GroupInfo>, prefix: &str, parent_id: GroupId) {
         for i in 0..self.nested_count() {
             if let Some((field, name, nested)) = self.nested_group(i) {
                 let path = join_path(prefix, field);
                 let group_id = crate::parameter_groups::group_id(&path);
-
                 groups.push(GroupInfo::new(group_id, name, parent_id));
-
-                // Recurse into nested groups.
                 nested.collect_groups(groups, &path, group_id);
             }
         }
@@ -972,9 +968,12 @@ impl FloatParameter {
         self
     }
 
-    /// Set the group ID (parameter group) for this parameter.
+    /// Set the group ID (parameter group) for this parameter: the
+    /// [`group_id`](crate::parameter_groups::group_id) of the group's path.
     ///
-    /// Used by `#[beamer::model]` and `#[beamer::group]` to assign parameters to groups.
+    /// For a hand-written `Parameters`. In a `#[beamer::model]` or
+    /// `#[beamer::group]` struct the `group` attribute decides:
+    /// `set_group_ids()` replaces what this set.
     pub fn with_group(mut self, group_id: GroupId) -> Self {
         self.info.group_id = group_id;
         self
@@ -1629,9 +1628,12 @@ impl IntParameter {
         self
     }
 
-    /// Set the group ID (parameter group) for this parameter.
+    /// Set the group ID (parameter group) for this parameter: the
+    /// [`group_id`](crate::parameter_groups::group_id) of the group's path.
     ///
-    /// Used by `#[beamer::model]` and `#[beamer::group]` to assign parameters to groups.
+    /// For a hand-written `Parameters`. In a `#[beamer::model]` or
+    /// `#[beamer::group]` struct the `group` attribute decides:
+    /// `set_group_ids()` replaces what this set.
     pub fn with_group(mut self, group_id: GroupId) -> Self {
         self.info.group_id = group_id;
         self
@@ -1960,9 +1962,12 @@ impl BoolParameter {
         self
     }
 
-    /// Set the group ID (parameter group) for this parameter.
+    /// Set the group ID (parameter group) for this parameter: the
+    /// [`group_id`](crate::parameter_groups::group_id) of the group's path.
     ///
-    /// Used by `#[beamer::model]` and `#[beamer::group]` to assign parameters to groups.
+    /// For a hand-written `Parameters`. In a `#[beamer::model]` or
+    /// `#[beamer::group]` struct the `group` attribute decides:
+    /// `set_group_ids()` replaces what this set.
     pub fn with_group(mut self, group_id: GroupId) -> Self {
         self.info.group_id = group_id;
         self
@@ -2295,9 +2300,12 @@ impl<E: EnumParameterValue> EnumParameter<E> {
         self
     }
 
-    /// Set the group ID (parameter group) for this parameter.
+    /// Set the group ID (parameter group) for this parameter: the
+    /// [`group_id`](crate::parameter_groups::group_id) of the group's path.
     ///
-    /// Used by `#[beamer::model]` and `#[beamer::group]` to assign parameters to groups.
+    /// For a hand-written `Parameters`. In a `#[beamer::model]` or
+    /// `#[beamer::group]` struct the `group` attribute decides:
+    /// `set_group_ids()` replaces what this set.
     pub fn with_group(mut self, group_id: GroupId) -> Self {
         self.info.group_id = group_id;
         self
