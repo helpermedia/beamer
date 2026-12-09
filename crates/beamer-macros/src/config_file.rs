@@ -53,9 +53,36 @@ pub struct ConfigFile {
 pub struct EditorTable {
     /// Initial editor size as [width, height] in pixels. Required for a
     /// plugin with a web UI.
-    pub size: Option<(u32, u32)>,
+    pub size: Option<EditorSize>,
     /// Background color shown while web content loads (hex string, e.g. "#1a1a2e").
     pub background_color: Option<String>,
+}
+
+/// The editor's size in pixels, read from `[width, height]`.
+///
+/// Read through a list, so that a list of another length is an error at
+/// its place in the file: a pair of numbers would take the first two of a
+/// longer list and drop the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "Vec<u32>")]
+pub struct EditorSize {
+    /// Width in pixels, above 0.
+    pub width: u32,
+    /// Height in pixels, above 0.
+    pub height: u32,
+}
+
+impl TryFrom<Vec<u32>> for EditorSize {
+    type Error = String;
+
+    fn try_from(numbers: Vec<u32>) -> Result<Self, Self::Error> {
+        match numbers[..] {
+            [width, height] if width > 0 && height > 0 => Ok(Self { width, height }),
+            _ => Err(format!(
+                "editor.size must be [width, height] in pixels, both above 0, got {numbers:?}"
+            )),
+        }
+    }
 }
 
 /// The `[midi]` table of Config.toml.
@@ -422,7 +449,7 @@ mod tests {
         )
         .expect("a Config.toml with dotted keys");
         for config in [headers, dotted] {
-            assert_eq!(config.editor.size, Some((400, 300)));
+            assert_eq!(config.editor.size, Some(EditorSize { width: 400, height: 300 }));
             assert_eq!(config.midi.input, Some(true));
             assert_eq!(config.midi.middle_c.as_deref(), Some("C4"));
             assert_eq!(config.vst3.id.as_deref(), Some("12345678-9ABC-DEF0-1234-567890ABCDEF"));
@@ -585,6 +612,19 @@ mod tests {
         assert!(validate("instrument", "input = false\nprotocol = \"2.0\"").is_err());
         assert!(validate("generator", "protocol = \"1.0\"").is_err());
         assert!(validate("instrument", "protocol = \"2\"").unwrap_err().contains("\"2.0\""));
+    }
+
+    #[test]
+    fn test_editor_size_is_two_numbers_above_0() {
+        let size = |size: &str| config("effect", &format!("[editor]\nsize = {size}\n")).map(|config| config.editor.size);
+        assert_eq!(size("[400, 300]"), Ok(Some(EditorSize { width: 400, height: 300 })));
+        for wrong in ["[400, 300, 200]", "[400]", "[]", "[0, 300]", "[400, 0]"] {
+            let error = size(wrong).expect_err(wrong);
+            assert!(error.contains("editor.size must be [width, height] in pixels"), "{wrong}: {error}");
+            // The error points at the value.
+            assert!(error.contains("line 6"), "{wrong}: {error}");
+        }
+        assert!(size("[-400, 300]").is_err());
     }
 
     #[test]

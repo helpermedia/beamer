@@ -63,7 +63,7 @@ background_color = "#1a1a2e"
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `size` | Array | With a web UI | Initial editor size as `[width, height]` in pixels. A VST3 host cannot make the editor smaller; no format has a maximum. A plugin with a web UI and no size is a compile error; without a web UI the size is ignored |
+| `size` | Array | With a web UI | Initial editor size as `[width, height]` in pixels, both above 0. A VST3 host cannot make the editor smaller; no format has a maximum. A plugin with a web UI and no size is a compile error; without a web UI the size is checked but not used |
 | `background_color` | String | No | Hex color (e.g. `"#1a1a2e"`) painted on the parent view while web content loads |
 
 A plugin has an editor when it has a web UI: the `#[beamer::export]` macro finds one in `webview/` or at `BEAMER_DEV_URL` (see [Asset Embedding](#asset-embedding)). There is no setting to turn the editor on. The macro reads these keys at compile time and generates the appropriate `Config` builder calls.

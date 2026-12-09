@@ -8,7 +8,7 @@ use quote::{format_ident, quote};
 
 use beamer_utils::web_ui::{self, WebUi};
 
-use crate::config_file::{category_variant, ConfigFile};
+use crate::config_file::{category_variant, ConfigFile, EditorSize};
 
 /// Map a category string from Config.toml to the corresponding token stream.
 fn category_tokens(category: &str) -> Result<TokenStream, String> {
@@ -129,7 +129,7 @@ fn generate_config(config: &ConfigFile, manifest_dir: &str) -> Result<TokenStrea
     };
 
     let editor_size = match (&found, config.editor.size) {
-        (Some(_), Some((w, h))) => Some(quote! { .with_editor_size(#w, #h) }),
+        (Some(_), Some(EditorSize { width, height })) => Some(quote! { .with_editor_size(#width, #height) }),
         (Some(_), None) => {
             return Err(
                 "a plugin with a web UI needs editor.size (e.g. size = [400, 300] in the [editor] table)"

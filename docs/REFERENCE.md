@@ -65,7 +65,7 @@ background_color = "#1a1a2e"
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `size` | Array | Initial editor size as `[width, height]` in pixels; a VST3 host cannot make the editor smaller. Required for a plugin with a web UI, which the macro finds in `webview/` or at `BEAMER_DEV_URL` (see [WEBVIEW.md](WEBVIEW.md#asset-embedding)); ignored without one |
+| `size` | Array | Initial editor size as `[width, height]` in pixels, both above 0; a VST3 host cannot make the editor smaller. Required for a plugin with a web UI, which the macro finds in `webview/` or at `BEAMER_DEV_URL` (see [WEBVIEW.md](WEBVIEW.md#asset-embedding)); checked but not used without one |
 | `background_color` | String | Hex color (e.g. `"#1a1a2e"`) painted on the parent view behind the WebView while content loads |
 
 **`[midi]`:** the plugin's MIDI and the names of notes (see [MIDI Reference](#midi-reference)).
