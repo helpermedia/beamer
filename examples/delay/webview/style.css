@@ -89,11 +89,8 @@ img {
     gap: 12px;
 }
 
-.delay p {
-    margin: 0;
-}
-
 .delay-time {
+    margin: 0;
     font: 600 44px/1 var(--face-condensed);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
@@ -105,7 +102,7 @@ img {
 }
 
 .delay-source {
-    margin-top: 4px;
+    margin: 4px 0 0;
     color: var(--ink-soft);
 }
 
