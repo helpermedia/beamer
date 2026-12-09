@@ -156,7 +156,7 @@ All parameter methods use string identifiers: the `id` from the `#[parameter(id 
 | `parameters.info(stringId)` | Get the full `BeamerParameterInfo` object for a parameter |
 | `parameters.all()` | Get an array of all `BeamerParameterInfo` objects |
 
-Subscriptions registered before `ready` resolves are queued, attached once the init dump arrives and called with the value it brings. The unsubscribe function returned by `parameters.on()` works in both cases.
+Subscriptions registered before `ready` resolves are queued, attached once the init dump arrives and called with the value it brings. One registered later is called at the next change: read the current value with `get()`. The unsubscribe function returned by `parameters.on()` works in both cases. A page can get a second init dump, when its editor shows another instance of the plugin (an AUv3 host can do that). The subscriptions stay and are called with the values it brings.
 
 ### State Methods
 

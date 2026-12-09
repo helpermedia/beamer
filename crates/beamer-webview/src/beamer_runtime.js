@@ -310,23 +310,42 @@
       parameters.forEach(function(p) {
         var pending = pendingParameterSubs[p.stringId] || [];
         delete pendingParameterSubs[p.stringId];
-        var entry = {
-          id: p.id, value: p.value, plainValue: p.plainValue,
-          displayText: p.displayText, listeners: pending, info: p
-        };
-        parameterMap[p.stringId] = entry;
+        // A page can get a second dump, when its editor shows another
+        // instance of the plugin. The entry stays the one its listeners
+        // and their unsubscribe functions hold.
+        var entry = parameterMap[p.stringId];
+        if (entry) {
+          if (parameterById[entry.id] === entry) delete parameterById[entry.id];
+          entry.listeners = entry.listeners.concat(pending);
+        } else {
+          entry = { listeners: pending };
+          parameterMap[p.stringId] = entry;
+        }
+        entry.id = p.id;
+        entry.value = p.value;
+        entry.plainValue = p.plainValue;
+        entry.displayText = p.displayText;
+        entry.info = p;
         parameterById[p.id] = entry;
-        // A listener that subscribed before the value existed hears it now.
-        pending.forEach(function(cb) { notify(cb, p.value); });
+        // Every listener hears the value: one that subscribed before it
+        // existed and one of a dump before.
+        entry.listeners.forEach(function(cb) { notify(cb, p.value); });
       });
       var state = (info && info.state) || {};
       Object.keys(state).forEach(function(path) {
         var pending = pendingStateSubs[path] || [];
         delete pendingStateSubs[path];
-        stateMap[path] = {
-          value: state[path], json: canonical(state[path]), listeners: pending
-        };
-        pending.forEach(function(cb) { notify(cb, state[path]); });
+        // As for parameters: a second dump keeps the entry.
+        var entry = stateMap[path];
+        if (entry) {
+          entry.listeners = entry.listeners.concat(pending);
+        } else {
+          entry = { listeners: pending };
+          stateMap[path] = entry;
+        }
+        entry.value = state[path];
+        entry.json = canonical(state[path]);
+        entry.listeners.forEach(function(cb) { notify(cb, state[path]); });
       });
       readyResolve();
     },

@@ -151,3 +151,26 @@ test("an answer to one key does not hold back another", () => {
   answerState(posted[0], 120);
   expect(beamer.state.get("zoom")).toBe(120);
 });
+
+test("a second init dump keeps the listeners, which hear its values", () => {
+  const gains: number[] = [];
+  const zooms: unknown[] = [];
+  const stopGain = beamer.parameters.on("gain", (value) => gains.push(value));
+  beamer.state.on("zoom", (value) => zooms.push(value));
+  // The editor shows another instance of the plugin.
+  beamer._onInit(
+    [{ id: 3, stringId: "gain", value: 0.25, plainValue: 0, displayText: "-6 dB" }],
+    { pluginFormat: "auv3", middleC: "C3", state: { zoom: 150 } },
+  );
+  expect(beamer.parameters.get("gain")).toBe(0.25);
+  expect(gains).toEqual([0.25]);
+  expect(zooms).toEqual([150]);
+  // Later changes reach them too. Unsubscribing still works.
+  beamer._onParameters({ "3": [0.75, 0, "6 dB"] });
+  beamer._onState({ zoom: 200 });
+  expect(gains).toEqual([0.25, 0.75]);
+  expect(zooms).toEqual([150, 200]);
+  stopGain();
+  beamer._onParameters({ "3": [0.5, 0, "0 dB"] });
+  expect(gains).toEqual([0.25, 0.75]);
+});
