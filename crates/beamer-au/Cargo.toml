@@ -18,9 +18,12 @@ workspace = true
 
 [dependencies]
 beamer-core = { workspace = true }
+
+# Only the modules for macOS and iOS use these. On other platforms the crate
+# is almost empty.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 beamer-webview = { workspace = true }
 log = { workspace = true }
-serde_json = { workspace = true }
 
 # Note: The hybrid ObjC/Rust AU architecture uses native Objective-C (wrappers that
 # xtask generates per plugin) for AUAudioUnit subclassing, with a C-ABI bridge to
