@@ -546,19 +546,12 @@ impl HostBuses {
     /// active (the flags `getBusInfo()` reports).
     fn new<P: Model>(model: &P) -> Self {
         let sets = ActiveBuses::all_on(Layout::default_of(P::LAYOUTS));
-        let mut buses = Self {
+        Self {
             sets,
-            input_arrangements: [0; MAX_BUSES],
-            output_arrangements: [0; MAX_BUSES],
+            input_arrangements: std::array::from_fn(|bus| sets.input_set(bus).map_or(0, speakers::arrangement_for)),
+            output_arrangements: std::array::from_fn(|bus| sets.output_set(bus).map_or(0, speakers::arrangement_for)),
             negotiation: BusNegotiation::new(model),
-        };
-        for bus in 0..sets.input_bus_count() {
-            buses.input_arrangements[bus] = sets.input_set(bus).map_or(0, speakers::arrangement_for);
         }
-        for bus in 0..sets.output_bus_count() {
-            buses.output_arrangements[bus] = sets.output_set(bus).map_or(0, speakers::arrangement_for);
-        }
-        buses
     }
 
     /// Switches a bus on with its set, or off. Returns false for a bus

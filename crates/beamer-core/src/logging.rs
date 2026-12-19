@@ -85,6 +85,7 @@ pub fn init(config: &Config, format: &'static str) {
 /// The text of a record as it goes to the system log: the level, where it
 /// comes from and the message. A NUL character, which would end the text
 /// early, becomes a space.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn line(record: &log::Record<'_>) -> String {
     format!("{} {}: {}", record.level(), record.target(), record.args()).replace('\0', " ")
 }
@@ -190,6 +191,7 @@ mod other {
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[test]
     fn test_line_has_level_target_and_message() {
         let text = line(

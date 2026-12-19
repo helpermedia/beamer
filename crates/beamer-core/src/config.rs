@@ -384,9 +384,9 @@ pub struct Config {
     pub sample_accurate_automation: bool,
 
     /// The name of MIDI note 60 in the plugin's note names (`kind =
-    /// "note_number"`), [`MiddleC::C3`] by default. The format wrappers hand
-    /// it to the model's parameters when they create it and to the web UI
-    /// as `__BEAMER__.middleC`.
+    /// "note_number"`), [`MiddleC::C3`](crate::MiddleC::C3) by default. The
+    /// format wrappers hand it to the model's parameters when they create it
+    /// and to the web UI as `__BEAMER__.middleC`.
     pub middle_c: crate::MiddleC,
 
     /// How much the plugin logs, or nothing for no logger (see

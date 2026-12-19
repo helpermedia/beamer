@@ -2,7 +2,7 @@
 //!
 //! A package with `webview/package.json` gets a test from
 //! `#[beamer::export]` that compares `webview/src/model-types.ts` with the
-//! model's Rust code. [`write`] runs that test with
+//! model's Rust code. [`write()`] runs that test with
 //! `BEAMER_WRITE_MODEL_TYPES` set, so that it writes the file instead. Then
 //! it prints the notes the generator left in it. The bundle writes the types
 //! before the web build, whose `check` script then typechecks the page

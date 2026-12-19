@@ -42,7 +42,7 @@
 //! beamer-controls and beamer-react. bun and Vite build it into
 //! `webview/dist/`, which the export macro embeds. It draws the transfer
 //! curve from the parameters, with the same formula as
-//! [`gain_reduction_db()`]. The audio thread sends what only it knows: the
+//! `gain_reduction_db()`. The audio thread sends what only it knows: the
 //! levels for the meters and whether the detector keys on the sidechain.
 
 use beamer::prelude::*;
