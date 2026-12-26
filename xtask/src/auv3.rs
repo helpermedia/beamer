@@ -14,6 +14,12 @@ use crate::AppexPlistConfig;
 /// Where an installed app lives, relative to the home directory.
 const INSTALL_DIR: &[&str] = &["Applications"];
 
+/// The source of the container app's executable.
+const STUB_MAIN_SOURCE: &str = include_str!("../../crates/beamer-au/objc/stub_main.c");
+
+/// What the sandbox allows the app extension.
+const APPEX_ENTITLEMENTS: &str = include_str!("../../crates/beamer-au/resources/appex.entitlements");
+
 /// Creates an AUv3 app extension bundle from a compiled dylib.
 ///
 /// This creates the standard macOS AUv3 bundle structure:
@@ -284,7 +290,9 @@ pub fn bundle_auv3(
     // The app is marked LSBackgroundOnly so it exits immediately after registration.
     crate::verbose!(verbose, "    Building host app executable ({})...", arch_str);
 
-    let stub_main_path = workspace_root.join("crates/beamer-au/objc/stub_main.c");
+    let stub_main_path = appex_gen_dir.join("stub_main.c");
+    fs::write(&stub_main_path, STUB_MAIN_SOURCE)
+        .map_err(|e| format!("Failed to write stub_main.c: {}", e))?;
     let host_binary_dst = app_macos_dir.join(executable_name);
 
     let mut host_built_paths: Vec<PathBuf> = Vec::new();
@@ -317,7 +325,9 @@ pub fn bundle_auv3(
     crate::verbose!(verbose, "    Signing...");
     codesign_bundle(&framework_dir, None, "Framework", verbose)?;
 
-    let entitlements_path = workspace_root.join("crates/beamer-au/resources/appex.entitlements");
+    let entitlements_path = appex_gen_dir.join("appex.entitlements");
+    fs::write(&entitlements_path, APPEX_ENTITLEMENTS)
+        .map_err(|e| format!("Failed to write appex.entitlements: {}", e))?;
     codesign_bundle(&appex_dir, Some(&entitlements_path), "Appex", verbose)?;
 
     codesign_bundle(&bundle_dir, None, "Container app", verbose)?;

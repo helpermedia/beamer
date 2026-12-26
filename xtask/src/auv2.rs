@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::build::{clang_arches, clang_path_flags, diagnostics_flags, get_version_info};
+use crate::build::{clang_arches, clang_path_flags, diagnostics_flags, get_version_info, write_au_headers};
 use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, separate_auv2_subtype, shorten_path, to_auv2_component_name, to_separate_auv2_component_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::ComponentPlistConfig;
 
@@ -101,16 +101,13 @@ pub fn bundle_auv2(
     fs::create_dir_all(&gen_dir).map_err(|e| format!("Failed to create gen dir: {}", e))?;
     let wrapper_path = gen_dir.join(if separate { "auv2_separate_wrapper.m" } else { "auv2_wrapper.m" });
     fs::write(&wrapper_path, wrapper_source).map_err(|e| format!("Failed to write wrapper: {}", e))?;
+    write_au_headers(&gen_dir)?;
 
     // Build for each architecture
     let arches = clang_arches(arch)?;
 
     let arch_str = if arches.len() > 1 { "universal" } else { arches[0] };
     crate::verbose!(verbose, "    Building component ({})...", arch_str);
-
-    // Header search paths for clang
-    let bridge_header_dir = workspace_root.join("crates/beamer-au/objc");
-    let ipc_header_dir = workspace_root.join("xtask/src/au_codegen");
 
     let executable_name = bundle_name.trim_end_matches(".component");
     let binary_dest = macos_dir.join(executable_name);
@@ -163,8 +160,6 @@ pub fn bundle_auv2(
                 "-framework", "CoreAudioKit",
                 "-framework", "CoreMIDI",
                 "-framework", "WebKit",
-                "-I", bridge_header_dir.to_str_safe()?,
-                "-I", ipc_header_dir.to_str_safe()?,
                 // Link with the bundled dylib, which has the @loader_path install name.
                 dylib_dest.to_str_safe()?,
                 "-o", arch_output.to_str_safe()?,

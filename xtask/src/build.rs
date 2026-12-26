@@ -983,25 +983,24 @@ fn hash_inputs(inputs: &[&[u8]]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-/// Read every header in the given directories, in a stable order.
-fn read_headers(dirs: &[&Path]) -> Result<Vec<Vec<u8>>, String> {
-    let mut paths = Vec::new();
-    for dir in dirs {
-        let entries = fs::read_dir(dir)
-            .map_err(|e| format!("Failed to read {}: {}", dir.display(), e))?;
-        for entry in entries {
-            let path = entry.map_err(|e| e.to_string())?.path();
-            if path.extension().is_some_and(|extension| extension == "h") {
-                paths.push(path);
-            }
-        }
-    }
-    paths.sort();
+/// The headers that the generated Audio Unit code includes.
+///
+/// They are part of xtask, so that a plugin whose workspace is outside this
+/// repository builds as well.
+const AU_HEADERS: [(&str, &str); 4] = [
+    ("BeamerAuBridge.h", include_str!("../../crates/beamer-au/objc/BeamerAuBridge.h")),
+    ("au_ipc_helpers.h", include_str!("au_codegen/au_ipc_helpers.h")),
+    ("au_layout_helpers.h", include_str!("au_codegen/au_layout_helpers.h")),
+    ("au_view_types.h", include_str!("au_codegen/au_view_types.h")),
+];
 
-    paths
-        .iter()
-        .map(|path| fs::read(path).map_err(|e| format!("Failed to read {}: {}", path.display(), e)))
-        .collect()
+/// Write the headers into the folder of the generated code, where its
+/// includes find them.
+pub fn write_au_headers(gen_dir: &Path) -> Result<(), String> {
+    for (name, content) in AU_HEADERS {
+        fs::write(gen_dir.join(name), content).map_err(|e| format!("Failed to write {}: {}", name, e))?;
+    }
+    Ok(())
 }
 
 /// Generate and compile the AUv3 ObjC code of a plugin.
@@ -1029,10 +1028,6 @@ fn compile_plugin_objc(
     let has_editor = crate::util::detect_has_editor(&package_dir);
     let extension_source = generate_au_extension_source(plugin_name, names, has_editor);
 
-    // Header search paths for clang.
-    let bridge_header_dir = workspace_root.join("crates/beamer-au/objc");
-    let ipc_header_dir = workspace_root.join("xtask/src/au_codegen");
-
     // The compiler is an input as well: another clang can produce other code.
     let clang_version = Command::new("clang")
         .arg("--version")
@@ -1050,14 +1045,13 @@ fn compile_plugin_objc(
         .collect();
     let flags = flags.join(" ");
 
-    let headers = read_headers(&[&bridge_header_dir, &ipc_header_dir])?;
     let mut inputs: Vec<&[u8]> = vec![
         wrapper_source.as_bytes(),
         extension_source.as_bytes(),
         flags.as_bytes(),
         &clang_version,
     ];
-    inputs.extend(headers.iter().map(Vec::as_slice));
+    inputs.extend(AU_HEADERS.iter().map(|(_, content)| content.as_bytes()));
 
     // Create output directory for generated sources and compiled libraries.
     let target_dir = workspace_root
@@ -1081,6 +1075,7 @@ fn compile_plugin_objc(
 
     fs::create_dir_all(&gen_dir)
         .map_err(|e| format!("Failed to create au-gen directory: {}", e))?;
+    write_au_headers(&gen_dir)?;
 
     let wrapper_path = gen_dir.join("AuWrapper.m");
     let extension_path = gen_dir.join("AuExtension.m");
@@ -1101,8 +1096,6 @@ fn compile_plugin_objc(
         .args(diagnostics_flags(diagnostics))
         .args(&path_flags)
         .args([
-            "-I", bridge_header_dir.to_str_safe()?,
-            "-I", ipc_header_dir.to_str_safe()?,
             "-o", wrapper_obj.to_str_safe()?,
             wrapper_path.to_str_safe()?,
         ])
@@ -1134,8 +1127,6 @@ fn compile_plugin_objc(
         .args(diagnostics_flags(diagnostics))
         .args(&path_flags)
         .args([
-            "-I", bridge_header_dir.to_str_safe()?,
-            "-I", ipc_header_dir.to_str_safe()?,
             "-o", extension_obj.to_str_safe()?,
             extension_path.to_str_safe()?,
         ])
