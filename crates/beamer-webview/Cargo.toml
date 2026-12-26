@@ -39,7 +39,10 @@ objc2-foundation = { version = "0.3", features = [
 objc2-web-kit = { version = "0.3", features = [
     "WKWebView",
     "WKWebViewConfiguration",
+    "WKFrameInfo",
     "WKNavigation",
+    "WKNavigationAction",
+    "WKPreferences",
     "WKURLSchemeHandler",
     "WKURLSchemeTask",
     "WKUserContentController",
@@ -52,7 +55,7 @@ objc2-web-kit = { version = "0.3", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", features = ["NSView"] }
+objc2-app-kit = { version = "0.3", features = ["NSView", "NSWorkspace"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # Without the default features, which pull in every framework UIKit names.

@@ -63,6 +63,12 @@ impl AppleWebView {
         // SAFETY: WKWebViewConfiguration::new is safe when called on the main thread.
         let wk_config = unsafe { WKWebViewConfiguration::new(mtm) };
 
+        // A new window needs a click or a key, as on iOS by default: each one
+        // opens in the browser, so a site in an iframe could open them
+        // without end.
+        // SAFETY: wk_config is valid; we are on the main thread.
+        unsafe { wk_config.preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
+
         // Register custom scheme handler for embedded assets.
         if let Some(assets) = config.assets {
             // SAFETY: assets is &'static; new_scheme_handler stores the pointer.
@@ -162,8 +168,9 @@ impl AppleWebView {
             )
         };
 
-        // The navigation delegate reports a gone page and a finished load
-        // and replaces an ended web content process, also without callbacks.
+        // The navigation delegate reports a gone page and a finished load,
+        // keeps other sites out of the editor and replaces an ended web
+        // content process, the last two also without callbacks.
         // SAFETY: page_gone, loaded and context are valid per caller contract.
         let nav_delegate = unsafe {
             crate::platform::apple_ipc::new_navigation_delegate(
@@ -177,6 +184,8 @@ impl AppleWebView {
         // SAFETY: webview and delegate are valid; we are on the main thread.
         unsafe {
             let _: () = objc2::msg_send![&webview, setNavigationDelegate: &*nav_delegate];
+            // WebKit asks the UI delegate about a new window.
+            let _: () = objc2::msg_send![&webview, setUIDelegate: &*nav_delegate];
         }
 
         if config.dev_tools {
@@ -243,8 +252,11 @@ impl AppleWebView {
             let _: () = objc2::msg_send![&*controller, removeScriptMessageHandlerForName: &*name];
             let _: () = objc2::msg_send![&*controller, removeAllUserScripts];
         }
-        // SAFETY: Clear navigation delegate to release the retained delegate object.
+        // The parent may keep the web view longer than this: without its
+        // delegate it calls no callback with a context that is gone.
+        // SAFETY: webview is valid; we are on the main thread.
         unsafe {
+            let _: () = objc2::msg_send![&self.webview, setUIDelegate: std::ptr::null::<AnyObject>()];
             let _: () = objc2::msg_send![&self.webview, setNavigationDelegate: std::ptr::null::<AnyObject>()];
         }
         self.webview.removeFromSuperview();

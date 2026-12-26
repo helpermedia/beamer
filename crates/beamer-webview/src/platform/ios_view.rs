@@ -10,10 +10,10 @@
 
 use block2::DynBlock;
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyClass, AnyObject};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::{extern_class, extern_methods, msg_send, MainThreadMarker, MainThreadOnly};
 use objc2_core_foundation::CGRect;
-use objc2_foundation::{NSError, NSObject, NSString, NSURLRequest};
+use objc2_foundation::{NSDictionary, NSError, NSObject, NSString, NSURL, NSURLRequest};
 use objc2_ui_kit::{
     UIColor, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView,
 };
@@ -133,6 +133,37 @@ pub unsafe fn enable_dev_tools(
 ) {
     // SAFETY: the web view is valid; the caller is on the main thread.
     unsafe { web_view.setInspectable(true) };
+}
+
+/// Open a URL in the app the system has for it. Returns whether the request
+/// reached the system, which answers later.
+///
+/// An app extension may not ask for the shared application, but its views
+/// have the application at the end of their responder chain, as in an app.
+pub fn open_outside(web_view: &WKWebView, url: &NSURL, _mtm: MainThreadMarker) -> bool {
+    let application_class = AnyClass::get(c"UIApplication").expect("UIKit has UIApplication");
+    let mut responder = web_view.nextResponder();
+    while let Some(current) = responder {
+        // SAFETY: every responder is an NSObject.
+        let is_application: bool = unsafe { msg_send![&*current, isKindOfClass: application_class] };
+        if is_application {
+            let options = NSDictionary::<NSString, AnyObject>::new();
+            // SAFETY: the responder is the UIApplication, whose options
+            // and completion handler may be empty. The marker proves that
+            // this runs on the main thread.
+            let _: () = unsafe {
+                msg_send![
+                    &*current,
+                    openURL: url,
+                    options: &*options,
+                    completionHandler: None::<&DynBlock<dyn Fn(Bool)>>
+                ]
+            };
+            return true;
+        }
+        responder = current.nextResponder();
+    }
+    false
 }
 
 /// Paint `rgba` on the parent (unless it is all zero) and let the web view

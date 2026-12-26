@@ -1,4 +1,4 @@
-//! IPC support: WKScriptMessageHandler and WKNavigationDelegate.
+//! IPC support: WKScriptMessageHandler, WKNavigationDelegate and WKUIDelegate.
 //!
 //! The two ObjC classes are registered at runtime under names that are unique
 //! to this binary (see `apple_class.rs`), so every plugin binary in a host
@@ -6,6 +6,7 @@
 
 use std::ffi::{c_void, CStr};
 
+use block2::DynBlock;
 use objc2::ffi::{
     objc_getAssociatedObject, objc_setAssociatedObject, OBJC_ASSOCIATION_RETAIN_NONATOMIC,
 };
@@ -13,8 +14,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
 use objc2::{msg_send, sel, ClassType, MainThreadMarker};
 use objc2_foundation::{NSObject, NSProcessInfo, NSURLRequest};
+#[cfg(target_os = "macos")]
+use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKFrameInfo, WKNavigationAction, WKNavigationActionPolicy};
 
+use crate::navigation::{decide, AskedBy, Decision, Target};
 use crate::platform::apple_class::class_name;
+#[cfg(target_os = "ios")]
+use crate::platform::ios_view::{open_outside, WKWebView};
+#[cfg(target_os = "macos")]
+use crate::platform::macos_view::open_outside;
 use crate::{LoadedCallback, MessageCallback, PageGoneCallback};
 
 // ---------------------------------------------------------------------------
@@ -86,6 +95,15 @@ unsafe extern "C-unwind" fn did_receive_script_message(
     let this: &AnyObject = unsafe { &*this };
     // SAFETY: WebKit provides a valid message pointer.
     let message: &AnyObject = unsafe { &*message };
+
+    // Only the page itself has the runtime. WebKit offers the handler to the
+    // scripts of its iframes as well, which may show another site.
+    // SAFETY: WKScriptMessage has a `frameInfo` property.
+    let frame: Option<Retained<WKFrameInfo>> = unsafe { msg_send![message, frameInfo] };
+    // SAFETY: frame is a valid WKFrameInfo.
+    if !frame.is_some_and(|frame| unsafe { frame.isMainFrame() }) {
+        return;
+    }
 
     // SAFETY: WKScriptMessage has a `body` property.
     let body: *const AnyObject = unsafe { msg_send![message, body] };
@@ -164,7 +182,7 @@ pub unsafe fn new_message_handler(
 }
 
 // ---------------------------------------------------------------------------
-// BeamerNavigationDelegate (WKNavigationDelegate)
+// BeamerNavigationDelegate (WKNavigationDelegate and, for new windows, WKUIDelegate)
 // ---------------------------------------------------------------------------
 
 /// Get or register the BeamerNavigationDelegate ObjC class of this binary.
@@ -192,8 +210,32 @@ fn navigation_delegate_class() -> &'static AnyClass {
     // 0 before it ever did.
     builder.add_ivar::<f64>(NAV_TERMINATED_IVAR);
 
-    // SAFETY: method signatures match the WKNavigationDelegate protocol.
+    // SAFETY: method signatures match the WKNavigationDelegate and
+    // WKUIDelegate protocols.
     unsafe {
+        builder.add_method(
+            sel!(webView:decidePolicyForNavigationAction:decisionHandler:),
+            decide_policy_for_navigation_action
+                as unsafe extern "C-unwind" fn(
+                    *mut AnyObject,
+                    Sel,
+                    *const WKWebView,
+                    *const WKNavigationAction,
+                    *const DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+                ),
+        );
+        builder.add_method(
+            sel!(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:),
+            create_web_view
+                as unsafe extern "C-unwind" fn(
+                    *mut AnyObject,
+                    Sel,
+                    *const WKWebView,
+                    *const AnyObject,
+                    *const WKNavigationAction,
+                    *const AnyObject,
+                ) -> *mut AnyObject,
+        );
         builder.add_method(
             sel!(webView:didCommitNavigation:),
             did_commit_navigation
@@ -242,6 +284,117 @@ unsafe fn call_navigation_callback(this: &AnyObject, ivar: &CStr) {
     let callback: unsafe extern "C-unwind" fn(*mut c_void) = unsafe { std::mem::transmute(cb_ptr) };
     // SAFETY: callback and context are valid per new_navigation_delegate contract.
     unsafe { callback(ctx) };
+}
+
+/// Decide where the URL of a navigation action goes and open it outside the
+/// editor when it belongs there. Returns whether the web view loads it.
+///
+/// # Safety
+///
+/// `this` must be a BeamerNavigationDelegate.
+unsafe fn follow(
+    this: &AnyObject,
+    web_view: &WKWebView,
+    action: &WKNavigationAction,
+    target: Target,
+    mtm: MainThreadMarker,
+) -> bool {
+    // SAFETY: the key holds an NSURLRequest or nothing, set only in
+    // `new_navigation_delegate`. It lives as long as the delegate.
+    let page_request = unsafe {
+        let request = objc_getAssociatedObject(this, &NAV_REQUEST_KEY as *const u8 as *const c_void);
+        request.cast::<NSURLRequest>().as_ref()
+    };
+    let page_url = page_request
+        .and_then(|request| request.URL())
+        .and_then(|url| url.absoluteString());
+    // SAFETY: WKNavigationAction has a `request` property. The bindings take
+    // it for never nil, which would end the host if WebKit ever disagreed.
+    let request: Option<Retained<NSURLRequest>> = unsafe { msg_send![action, request] };
+    let Some(url) = request.and_then(|request| request.URL()) else {
+        return false;
+    };
+    // SAFETY: action is a valid WKNavigationAction and its frame a valid
+    // WKFrameInfo.
+    let asked_by_page = unsafe { action.sourceFrame().is_some_and(|frame| frame.isMainFrame()) };
+    let asked_by = if asked_by_page { AskedBy::Page } else { AskedBy::Iframe };
+    let (Some(page_url), Some(address)) = (page_url, url.absoluteString()) else {
+        return false;
+    };
+
+    let address = address.to_string();
+    match decide(&address, &page_url.to_string(), target, asked_by) {
+        // SAFETY: action is a valid WKNavigationAction.
+        Decision::Load if unsafe { action.shouldPerformDownload() } => {
+            log::warn!("The page of the editor offers a download, which an editor cannot take: {address:.200}");
+            false
+        }
+        Decision::Load => true,
+        Decision::OpenOutside => {
+            if !open_outside(web_view, &url, mtm) {
+                log::warn!("The system could not open a link of the editor: {address:.200}");
+            }
+            false
+        }
+        Decision::Refuse => {
+            log::warn!("The page of the editor asked for a page that an editor does not open: {address:.200}");
+            false
+        }
+    }
+}
+
+/// `webView:decidePolicyForNavigationAction:decisionHandler:` implementation.
+unsafe extern "C-unwind" fn decide_policy_for_navigation_action(
+    this: *mut AnyObject,
+    _cmd: Sel,
+    webview: *const WKWebView,
+    action: *const WKNavigationAction,
+    decision_handler: *const DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+) {
+    // SAFETY: WebKit provides valid pointers.
+    let (this, webview, action, decision_handler) =
+        unsafe { (&*this, &*webview, &*action, &*decision_handler) };
+
+    // SAFETY: action is a valid WKNavigationAction and its frame a valid
+    // WKFrameInfo.
+    let target = unsafe { action.targetFrame().map(|frame| frame.isMainFrame()) };
+    let loads = match (target, MainThreadMarker::new()) {
+        // Without a frame it is for a new window: allowed, it goes on to
+        // `create_web_view`, which `window.open()` reaches directly. WebKit
+        // itself stops one that no click or key asked for.
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(is_main_frame), Some(mtm)) => {
+            let target = if is_main_frame { Target::MainFrame } else { Target::Subframe };
+            // SAFETY: this is a BeamerNavigationDelegate.
+            unsafe { follow(this, webview, action, target, mtm) }
+        }
+    };
+    decision_handler.call((if loads {
+        WKNavigationActionPolicy::Allow
+    } else {
+        WKNavigationActionPolicy::Cancel
+    },));
+}
+
+/// `webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:`
+/// implementation. An editor opens no windows, so it never returns a web
+/// view.
+unsafe extern "C-unwind" fn create_web_view(
+    this: *mut AnyObject,
+    _cmd: Sel,
+    webview: *const WKWebView,
+    _configuration: *const AnyObject,
+    action: *const WKNavigationAction,
+    _features: *const AnyObject,
+) -> *mut AnyObject {
+    // SAFETY: WebKit provides valid pointers.
+    let (this, webview, action) = unsafe { (&*this, &*webview, &*action) };
+    if let Some(mtm) = MainThreadMarker::new() {
+        // SAFETY: this is a BeamerNavigationDelegate.
+        unsafe { follow(this, webview, action, Target::NewWindow, mtm) };
+    }
+    std::ptr::null_mut()
 }
 
 /// `webView:didCommitNavigation:` implementation.

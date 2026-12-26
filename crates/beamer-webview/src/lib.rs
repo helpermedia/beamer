@@ -31,6 +31,7 @@ mod message;
 pub mod mime;
 pub mod model;
 pub mod model_types;
+mod navigation;
 pub mod parameter_dump;
 pub mod platform;
 pub mod stream_sender;

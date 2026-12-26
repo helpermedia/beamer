@@ -9,6 +9,7 @@ This crate provides web-based plugin editors using WKWebView, with bidirectional
 - **The web UI's protocol in one place**: the `window.__BEAMER__` runtime, the event queue with its senders for the audio thread, `WebViewHandler` for the calls of the page and the editor sync that every format wrapper uses
 - **WKWebView integration**: The system's webview on macOS and iOS, one implementation for both with the AppKit and UIKit parts apart
 - **An editor on a touch screen**: On iOS the webview does not scroll, bounce or zoom and shows no link previews
+- **Links open outside**: Only the plugin's own pages load in the editor. A website opens in the browser, a mail address in the mail app
 - **Bidirectional IPC**: Parameter sync and custom message passing between Rust and JavaScript
 - **Custom URL scheme**: Embedded asset serving (HTML, CSS, JS) without a local HTTP server
 - **Class isolation per plugin binary**: Unique ObjC class names prevent collisions when multiple Beamer plugins load in the same host process

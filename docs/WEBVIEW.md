@@ -996,7 +996,7 @@ static WEBVIEW_ASSETS: EmbeddedAssets = EmbeddedAssets::new(&[
 
 When embedded assets are available, the WebView navigates to `beamer://localhost/index.html`. A per-plugin `WKURLSchemeHandler` intercepts requests to the `beamer://` scheme and serves files from the `EmbeddedAssets` table.
 
-The Objective-C classes behind the WebView (the scheme handler, the message handler, the navigation delegate and on macOS the WebView itself) are registered at runtime under names that are unique to the plugin binary, so multiple Beamer plugins loaded in the same host process do not share them. Each handler instance stores its own assets pointer as an ObjC ivar, avoiding any global state.
+The Objective-C classes behind the WebView (the scheme handler, the message handler, the delegate for navigation and new windows and on macOS the WebView itself) are registered at runtime under names that are unique to the plugin binary, so multiple Beamer plugins loaded in the same host process do not share them. Each handler instance stores its own assets pointer as an ObjC ivar, avoiding any global state.
 
 On macOS the WebView is a subclass of `WKWebView` that accepts the first click in a window that is not active. A host may open the editor without activating its window (Logic Pro does). The first click would otherwise only activate it.
 
@@ -1029,6 +1029,30 @@ BEAMER_DEV_URL=http://localhost:5173 cargo xtask bundle tuner --ios-simulator --
 ```
 
 Developer tools (Web Inspector) are enabled automatically in debug builds of every format: Beamer sets `WebViewConfig::dev_tools` from `debug_assertions`. On macOS, a right click on the page then offers Reload and Inspect Element. Safari's Develop menu lists the page as well, on iOS from the Mac that runs the simulator.
+
+## Links
+
+The webview is the editor, not a browser: only the plugin's own pages load in it. A link to anywhere else opens in the app the system has for it, so a manual or a support address needs nothing but a link:
+
+```html
+<a href="https://example.com/manual">Manual</a>
+<a href="mailto:support@example.com">Support</a>
+```
+
+| What the page asks for | What happens |
+|------------------------|--------------|
+| A page of the plugin (`beamer://localhost/`, or the origin of the dev server) | Loads in the editor |
+| Another website (`http`, `https`) | Opens in the user's browser |
+| `mailto:`, `tel:` or the scheme of another app | Opens in that app |
+| `file:`, `data:`, `blob:` or `about:` in place of the page | Nothing |
+| A file of the plugin through a link with `download` | Nothing |
+| A page of the plugin in a new window | Nothing |
+
+This holds for a link, a form, `location` and `window.open()` alike, also with `target="_blank"`. The browser gets the address only, not the fields of a form that posts them. A new window needs a click or a key: `window.open()` from a timer opens nothing. Code that a message from the plugin runs, such as a parameter listener or the answer to `invoke()`, counts as a click too. The plugin's log warns about what Beamer refuses.
+
+Two pages have the same origin when scheme, host and port are the same, so a dev server that redirects to another host or port opens in the browser: set `BEAMER_DEV_URL` to the address it ends at, as a browser shows it.
+
+An `<iframe>` can show another site. The plugin takes messages only from the page itself, so what an iframe shows cannot set parameters or call the model. It can open a website in the browser on a click, but no other app.
 
 ## Context Menu
 

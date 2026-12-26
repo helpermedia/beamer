@@ -23,8 +23,8 @@ use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{msg_send, sel, ClassType, MainThreadMarker};
-use objc2_app_kit::NSView;
-use objc2_foundation::{NSNumber, NSString};
+use objc2_app_kit::{NSView, NSWorkspace};
+use objc2_foundation::{NSNumber, NSString, NSURL};
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
 use crate::platform::apple_class::class_name;
@@ -182,6 +182,11 @@ pub unsafe fn enable_dev_tools(
 
         web_view.setInspectable(true);
     }
+}
+
+/// Open a URL in the app the system has for it. Returns whether there is one.
+pub fn open_outside(_web_view: &WKWebView, url: &NSURL, _mtm: MainThreadMarker) -> bool {
+    NSWorkspace::sharedWorkspace().openURL(url)
 }
 
 /// Opaque CGColor type with correct encoding for objc2 msg_send.
