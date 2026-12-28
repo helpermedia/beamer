@@ -41,6 +41,7 @@
 pub mod component_handler;
 pub mod export;
 pub mod factory;
+mod midi2_controllers;
 mod midi_controllers;
 pub mod processor;
 mod speakers;

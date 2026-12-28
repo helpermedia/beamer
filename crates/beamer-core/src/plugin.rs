@@ -1395,7 +1395,7 @@ impl Midi2Assignment {
         }
     }
 
-    /// Create an assignment for the default bus and all channels.
+    /// Create an assignment for the first channel of the default bus.
     pub const fn simple(parameter_id: u32, controller: Midi2Controller) -> Self {
         Self::new(parameter_id, 0, 0, controller)
     }

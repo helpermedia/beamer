@@ -49,6 +49,7 @@ use crate::component_handler::ComponentHandler;
 use beamer_webview::{EditorNoteReceiver, EditorNotes, WebViewDispatch, WebViewEventQueue, WebViewFields};
 use crate::webview::WebViewConfig;
 use crate::factory::ComponentFactory;
+use crate::midi2_controllers::{self, PackedAssignment};
 use crate::midi_controllers::{self, MidiController, MidiControllerParameters};
 use crate::speakers;
 use crate::util::{copy_wstring, len_wstring, Utf16Pool};
@@ -3329,19 +3330,10 @@ impl<P: Model> IMidiMapping2Trait for Vst3Processor<P> {
         }
 
         // SAFETY: list_ref.map is valid for list_ref.count elements per host contract.
-        let map = unsafe { slice::from_raw_parts_mut(list_ref.map, assignments.len()) };
-        for (i, a) in assignments.iter().enumerate() {
-            map[i] = Midi2ControllerParamIDAssignment {
-                pId: a.assignment.parameter_id,
-                busIndex: a.assignment.bus_index,
-                channel: a.assignment.channel,
-                controller: Midi2Controller {
-                    bank: a.controller.bank,
-                    registered: if a.controller.registered { 1 } else { 0 },
-                    index: a.controller.index,
-                    reserved: 0,
-                },
-            };
+        // Its elements have the SDK's layout, not that of the `vst3` crate.
+        let map = unsafe { slice::from_raw_parts_mut(list_ref.map.cast::<PackedAssignment>(), assignments.len()) };
+        for (entry, assigned) in map.iter_mut().zip(assignments) {
+            *entry = assigned.into();
         }
 
         kResultOk
@@ -3372,11 +3364,7 @@ impl<P: Model> IMidiLearn2Trait for Vst3Processor<P> {
         channel: u8,
         midi_cc: Midi2Controller,
     ) -> tresult {
-        let controller = beamer_core::Midi2Controller {
-            bank: midi_cc.bank,
-            registered: midi_cc.registered != 0,
-            index: midi_cc.index,
-        };
+        let controller = midi2_controllers::from_host(midi_cc);
         if self.model().on_midi2_learn(bus_index, channel, controller) {
             kResultOk
         } else {
@@ -4330,6 +4318,14 @@ mod tests {
             (cc == MAPPED_CC).then_some(MAPPED_PARAMETER)
         }
 
+        fn midi2_assignments(&self) -> &[beamer_core::Midi2Assignment] {
+            &MIDI2_ASSIGNMENTS
+        }
+
+        fn on_midi2_learn(&self, _bus_index: i32, _channel: u8, controller: beamer_core::Midi2Controller) -> bool {
+            controller == MIDI2_ASSIGNMENTS[0].controller
+        }
+
         fn on_midi_learn(&self, _bus_index: i32, _channel: i16, cc: u8) -> bool {
             assert_ne!(cc, PANICKING_CC, "a plugin that panics in a callback");
             *self.learned.lock().expect("no test panics while holding it") = Some(cc);
@@ -4347,6 +4343,10 @@ mod tests {
     const MAPPED_CC: u8 = 74;
     const PANICKING_CC: u8 = 99;
     const MAPPED_PARAMETER: u32 = 1234;
+    static MIDI2_ASSIGNMENTS: [beamer_core::Midi2Assignment; 2] = [
+        beamer_core::Midi2Assignment::new(0x0403_0201, 0, 9, beamer_core::Midi2Controller::registered(1, 7)),
+        beamer_core::Midi2Assignment::new(0x0807_0605, 0, 15, beamer_core::Midi2Controller::assignable(2, 74)),
+    ];
 
     impl Processor for MidiProcessor {
         fn process(
@@ -4609,6 +4609,45 @@ mod tests {
         // SAFETY: The event is a valid note-on event.
         let received = unsafe { convert_vst3_to_midi(&event) }.expect("a note event");
         assert_eq!(received.sample_offset, 0);
+    }
+
+    #[test]
+    fn test_midi2_controllers_have_the_layout_of_the_sdk() {
+        let wrapper = Vst3Processor::<MidiModel>::new(&MIDI_CONFIG);
+        let input = BusDirections_::kInput as BusDirections;
+        // SAFETY: The wrapper is alive for the call.
+        assert_eq!(unsafe { wrapper.getNumMidi2ControllerAssignments(input) }, 2);
+
+        // The memory of a host for 2 assignments of 12 bytes, with 2 words
+        // after it that are not the plugin's.
+        let mut memory = [u32::MAX; 8];
+        let list = Midi2ControllerParamIDAssignmentList { count: 2, map: memory.as_mut_ptr().cast() };
+        // SAFETY: The list has room for its 2 assignments.
+        assert_eq!(unsafe { wrapper.getMidi2ControllerAssignments(input, &list) }, kResultOk);
+        assert_eq!(memory[..2], [0x0403_0201, 0]);
+        assert_eq!(memory[2].to_ne_bytes()[..3], [9, 0x81, 7]);
+        assert_eq!(memory[3..5], [0x0807_0605, 0]);
+        assert_eq!(memory[5].to_ne_bytes()[..3], [15, 2, 74]);
+        assert_eq!(memory[6..], [u32::MAX; 2]);
+
+        // A host calls through the interface and passes the 2 bytes of the
+        // SDK's struct.
+        #[repr(C)]
+        struct HostController([u8; 2]);
+        type HostCall = unsafe extern "system" fn(*mut IMidiLearn2, int32, u8, HostController) -> tresult;
+        let wrapper = vst3::ComWrapper::new(wrapper);
+        let learner = wrapper.to_com_ptr::<IMidiLearn2>().expect("the wrapper is an IMidiLearn2");
+        let learn = |bytes: [u8; 2]| {
+            // SAFETY: The interface is alive, so its table of functions is.
+            // The function is the one a host calls with this signature.
+            unsafe {
+                let function = (*(*learner.as_ptr()).vtbl).onLiveMidi2ControllerInput;
+                let function: HostCall = std::mem::transmute(function);
+                function(learner.as_ptr(), 0, 9, HostController(bytes))
+            }
+        };
+        assert_eq!(learn([0x81, 7]), kResultOk);
+        assert_eq!(learn([0x01, 7]), kResultFalse);
     }
 
     #[test]
