@@ -1020,7 +1020,7 @@ impl Diagnostics {
     /// format.
     pub fn start(config: &Config, format: &str) -> Self {
         let number = NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-        let label: Arc<str> = format!("{}#{number} {format}", package_name(config)).into();
+        let label: Arc<str> = format!("{}#{number} {format}", short_name(config)).into();
         let state = Arc::new(DiagnosticsState::new());
         let stop = Arc::new(AtomicBool::new(false));
 
@@ -1087,9 +1087,10 @@ impl fmt::Debug for Diagnostics {
 // Helpers for the wrappers
 // =============================================================================
 
-/// The package name of a plugin: the end of its log subsystem
-/// (`com.beamer.<package>`), or its name without one.
-fn package_name(config: &Config) -> String {
+/// A short name for a plugin in its messages: the last part of its log
+/// subsystem, which is the package name unless the plugin sets a
+/// `bundle_id`. Its name without a subsystem.
+fn short_name(config: &Config) -> String {
     match config.log_subsystem.rsplit('.').next() {
         Some(package) if !package.is_empty() => package.to_string(),
         _ => config.name.to_lowercase().replace(' ', "-"),
@@ -1437,12 +1438,12 @@ mod tests {
     }
 
     #[test]
-    fn test_package_name_comes_from_the_subsystem() {
+    fn test_short_name_comes_from_the_subsystem() {
         let mut config = Config::new("Beamer Gain", crate::config::Category::Effect, "Bmer", "gain");
         config.log_subsystem = "com.beamer.gain";
-        assert_eq!(package_name(&config), "gain");
+        assert_eq!(short_name(&config), "gain");
         config.log_subsystem = "";
-        assert_eq!(package_name(&config), "beamer-gain");
+        assert_eq!(short_name(&config), "beamer-gain");
     }
 
     #[test]

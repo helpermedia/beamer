@@ -12,18 +12,21 @@ the bundle each plugin format expects and optionally installs it.
 | The plugin's own app with its AUv3, for the simulator | `--ios-simulator` | iOS (built on a Mac with Apple Silicon) |
 | VST3 | `--vst3` | macOS (Windows in progress) |
 
-xtask is the build tool of this workspace. It finds the plugin package by
-its name among the members of the workspace, wherever its folder is. It
-reads `Config.toml` and the optional `webview/` folder from that folder.
-The version of the package becomes the version of the bundle, without a
-pre-release or build suffix. An Audio Unit stores it as one number, so for
-AUv2 and AUv3 the minor and the patch version can be at most 255.
+xtask is Beamer's build tool. It finds the plugin package by its name in
+the workspace it runs in: that of your own project or Beamer's repository
+with the examples. It reads `Config.toml` and the optional `webview/`
+folder from the folder of the package. The version of the package becomes
+the version of the bundle, without a pre-release or build suffix. An Audio
+Unit stores it as one number, so for AUv2 and AUv3 the minor and the patch
+version can be at most 255.
 
 ## Prerequisites
 
 - Rust, installed with [rustup](https://rustup.rs).
-- Run the commands inside the repository: `cargo xtask` is an alias
-  defined in its `.cargo/config.toml`.
+- `cargo xtask` is an alias. Beamer's repository has it for the examples. A
+  project of your own defines it in its `.cargo/config.toml` (see
+  [A Plugin of Your Own](GETTING_STARTED.md#a-plugin-of-your-own)). The path
+  in it is relative, so run the commands from the root of the project.
 - For plugins with a `webview/package.json`: the JavaScript package manager
   the web project uses. xtask picks bun, pnpm, yarn or npm from the
   lockfile and falls back to bun.
@@ -79,12 +82,13 @@ au = ["beamer/au"]
 vst3 = ["beamer/vst3"]
 
 [dependencies]
-beamer = { workspace = true }
+beamer = { path = "../beamer/crates/beamer" }
 ```
 
-The crate must be listed under `[workspace] members` in the root
-`Cargo.toml` and keep its default library name: xtask looks for
-`lib<package>.dylib`, with hyphens as underscores.
+The crate must keep its default library name: xtask looks for
+`lib<package>.dylib`, with hyphens as underscores. A project with several
+plugins is a Cargo workspace that lists each crate under `members`, with
+the alias for `cargo xtask` in its root.
 
 `Config.toml` sits next to `Cargo.toml` and describes the plugin (see
 [Plugin Configuration](REFERENCE.md#plugin-configuration)). A `webview/`
@@ -114,10 +118,19 @@ cargo xtask bundle gain --auv2 --auv3 --vst3 --release
 | `--verbose`, `-v` | Show detailed build output |
 | `--diagnostics` | Build for testing in a host: the plugin logs what the host does (see [In a DAW](#in-a-daw)). Bundle again without it for a normal build |
 
-Bundles land in `target/release` (or `target/debug`) and are named after
-the package: `BeamerGain.component` (AUv2), `BeamerGain.app` (AUv3) and
-`BeamerGain.vst3`. A package name with hyphens becomes one word:
-`midi-transform` gives `BeamerMidiTransform.vst3`.
+Bundles land in `target/release` (or `target/debug`) and have the `name` in
+`Config.toml`: `Beamer Gain.component` (AUv2), `Beamer Gain.app` (AUv3) and
+`Beamer Gain.vst3`. A character that a file name cannot have becomes a
+hyphen, so "Dry/Wet" gives `Dry-Wet.vst3`. The binaries inside have the
+same name, or that of the package when the plugin's name has an accent or a
+comma in it.
+
+The system knows them by a bundle identifier, `com.<vendor>.<package>` by
+default: `com.beamer.gain`. To choose another one, set `bundle_id` in
+`Config.toml` (see [Plugin Configuration](REFERENCE.md#plugin-configuration)).
+Settle both before the first release: with another identifier macOS takes
+the AUv3 for another plugin, with another name a new version installs next
+to the old one.
 
 `cargo xtask generate-uuid` prints a new UUID, for plugins that set
 `vst3.id` in `Config.toml`.
@@ -234,12 +247,12 @@ dependencies of a release build.
 AUv2:
 
 ```
-BeamerGain.component/
+Beamer Gain.component/
 └── Contents/
     ├── Info.plist
     ├── PkgInfo
     ├── MacOS/
-    │   ├── BeamerGain        (component binary built from the wrapper)
+    │   ├── Beamer Gain       (component binary built from the wrapper)
     │   └── libgain.dylib     (the plugin's Rust library)
     └── Resources/
 ```
@@ -247,40 +260,40 @@ BeamerGain.component/
 AUv3:
 
 ```
-BeamerGain.app/
+Beamer Gain.app/
 └── Contents/
     ├── Info.plist
     ├── PkgInfo
     ├── MacOS/
-    │   └── BeamerGain                (container app)
+    │   └── Beamer Gain               (container app)
     ├── Frameworks/
-    │   └── BeamerGainAU.framework/   (the plugin's Rust library)
+    │   └── Beamer Gain AU.framework/ (the plugin's Rust library)
     ├── PlugIns/
-    │   └── BeamerGain.appex/         (the Audio Unit extension)
+    │   └── Beamer Gain.appex/        (the Audio Unit extension)
     └── Resources/
 ```
 
 The app on iOS (`--ios-simulator`), in `target/<profile>/ios-simulator/`. An iOS bundle is flat, without `Contents`:
 
 ```
-BeamerTuner.app/
+Beamer Tuner.app/
 ├── Info.plist
-├── BeamerTuner                   (the app)
+├── Beamer Tuner                   (the app)
 ├── Frameworks/
-│   └── BeamerTunerAU.framework/  (the plugin's Rust library)
+│   └── Beamer Tuner AU.framework/ (the plugin's Rust library)
 └── PlugIns/
-    └── BeamerTuner.appex/        (the Audio Unit extension for hosts)
+    └── Beamer Tuner.appex/        (the Audio Unit extension for hosts)
 ```
 
 VST3:
 
 ```
-BeamerGain.vst3/
+Beamer Gain.vst3/
 └── Contents/
     ├── Info.plist
     ├── PkgInfo
     ├── MacOS/
-    │   └── BeamerGain
+    │   └── Beamer Gain
     └── Resources/
 ```
 
@@ -317,9 +330,13 @@ cargo xtask uninstall gain
 cargo xtask uninstall gain --auv3
 ```
 
-A format that is not installed is skipped. After removing an Audio Unit,
-xtask restarts the system's Audio Unit registry, so that hosts stop listing
-the plugin. The bundles in `target/` are left alone.
+A format that is not installed is skipped. xtask looks for the bundles by
+the name in `Config.toml`, so uninstall a plugin before you change its name.
+Neither `--install` nor `uninstall` touches a bundle of that name with the
+identifier of another plugin.
+After removing an Audio Unit, xtask restarts the system's Audio Unit
+registry, so that hosts stop listing the plugin. The bundles in `target/`
+are left alone.
 
 ## Testing
 
@@ -357,7 +374,7 @@ and AUv2 components. Its command-line binary is inside the app bundle (the
 example assumes the app is in `/Applications`):
 
 ```bash
-/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate ~/Library/Audio/Plug-Ins/VST3/BeamerGain.vst3
+/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate ~/Library/Audio/Plug-Ins/VST3/Beamer\ Gain.vst3
 ```
 
 A VST3 bundle is validated by its path, also straight from `target/`. An
@@ -463,7 +480,7 @@ cargo xtask bundle gain --auv2-separate --auv3 --release --install
 The separate AUv2 is a plugin of its own: "Beamer Gain AUv2", with the
 plugin code of `Config.toml` whose last character becomes a 2 (a 3 when it
 is a 2 already), so `gain` gives `gai2`. Its bundle is
-`BeamerGainAuv2.component`. It uses the same plugin library as a normal
+`Beamer Gain AUv2.component`. It uses the same plugin library as a normal
 AUv2. A project or preset saved with it names its own code, so it opens
 with the separate AUv2 only, not with the AUv3 or a normal AUv2. Install
 one kind of AUv2 at a time: a normal AUv2 next to the AUv3 hides one of

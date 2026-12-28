@@ -196,21 +196,23 @@ fn generate_config(config: &ConfigFile, manifest_dir: &str) -> Result<TokenStrea
         })
         .transpose()?;
 
-    // The subsystem is the base of the bundle ids that xtask writes. A
-    // plugin without a level still gets it: a diagnostics build and the
-    // allocation check log without one.
+    // The subsystem is the base of the bundle ids that xtask writes, by the
+    // same rule. A plugin without a level still gets it: a diagnostics build
+    // and the allocation check log without one.
+    let package = std::env::var("CARGO_PKG_NAME").map_err(|_| "CARGO_PKG_NAME not set".to_string())?;
+    let bundle_id = beamer_utils::bundle::bundle_id(config.bundle_id.as_deref(), config.vendor.as_deref(), &package)?;
     let logging = match config.log_level.as_ref() {
         Some(level) => {
             let variant = format_ident!("{}", crate::config_file::log_level_variant(level)?);
             quote! {
                 .with_logging(
                     ::beamer::core::LogLevel::#variant,
-                    concat!("com.beamer.", env!("CARGO_PKG_NAME")),
+                    #bundle_id,
                 )
             }
         }
         None => quote! {
-            .with_log_subsystem(concat!("com.beamer.", env!("CARGO_PKG_NAME")))
+            .with_log_subsystem(#bundle_id)
         },
     };
 
@@ -353,5 +355,22 @@ mod tests {
         // An unknown name is an error that lists the valid ones.
         let error = category_tokens("synth").unwrap_err();
         assert!(error.contains("\"generator\"") && error.contains("\"synth\""), "{}", error);
+    }
+
+    #[test]
+    fn test_a_plugin_logs_under_its_bundle_identifier() {
+        let logging = |lines: &str| {
+            let toml = format!(
+                "name = \"Gain\"\ncategory = \"effect\"\nmanufacturer_code = \"Test\"\nplugin_code = \"gain\"\n{lines}"
+            );
+            let config = crate::config_file::parse(&toml).expect("a valid Config.toml");
+            // A folder without a web UI.
+            generate_config(&config, concat!(env!("CARGO_MANIFEST_DIR"), "/src")).map(|tokens| tokens.to_string())
+        };
+        // The package of this test is beamer-macros.
+        assert!(logging("vendor = \"My Company\"\n").unwrap().contains("\"com.mycompany.beamer-macros\""));
+        let chosen = logging("bundle_id = \"org.example.gain\"\nlog_level = \"warn\"\n").unwrap();
+        assert!(chosen.contains("\"org.example.gain\""), "{chosen}");
+        assert!(logging("").unwrap_err().contains("bundle_id"));
     }
 }

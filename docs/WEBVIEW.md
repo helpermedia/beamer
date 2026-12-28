@@ -750,7 +750,50 @@ A web UI can use `__BEAMER__` directly, as the `delay` example does in plain Jav
 | `@helpermedia/beamer-react` | Unstyled React components and hooks on top of both | `beamer-api`, `beamer-controls`, React 19.2 or later |
 | `@helpermedia/beamer-svelte` | Unstyled Svelte components and a parameter view on top of both | `beamer-api`, `beamer-controls`, Svelte 5.29 or later |
 
-A web UI with controls of its own needs only `beamer-api`. The packages draw nothing: the look of each control stays in the web UI. They are not on npm yet, so an example that uses them (`webview-demo`, `compressor`, `midi-transform`, `drum-synth`, `tuner`) does not work when copied out of this repository. In this repository the examples use them through the bun workspace of the root `package.json`. Vite reads them from their TypeScript sources (the `source` export condition in `vite.config.ts`), so they need no build of their own. Each package has a README with the details.
+A web UI with controls of its own needs only `beamer-api`. The packages draw nothing: the look of each control stays in the web UI. They are not on npm yet. In this repository the examples use them through the bun workspace of the root `package.json`; a project of your own links them (see below). Vite reads them from their TypeScript sources (the `source` export condition in `vite.config.ts`), so they need no build of their own. Each package has a README with the details.
+
+### In a Project of Your Own
+
+A plugin next to the clone of Beamer (see [A Plugin of Your Own](GETTING_STARTED.md#a-plugin-of-your-own)) links the packages from it. This is also what an example needs after you copied it out of the repository.
+
+1. Install the dependencies of the packages once, in the clone:
+
+   ```bash
+   cd beamer
+   bun install
+   ```
+
+2. In `webview/package.json`, link the packages the page uses and those they depend on (see the table). The paths start at the `webview/` folder:
+
+   ```json
+   "dependencies": {
+     "@helpermedia/beamer-api": "link:../../beamer/packages/api",
+     "@helpermedia/beamer-controls": "link:../../beamer/packages/controls",
+     "@helpermedia/beamer-react": "link:../../beamer/packages/react"
+   }
+   ```
+
+3. For React, let the page and the packages share one copy, in `webview/vite.config.ts` for the build and in `webview/tsconfig.app.json` for the types. Without them the page can end up with two Reacts, which breaks hooks, or fail its check with types that differ:
+
+   ```typescript
+   resolve: {
+     conditions: ["source", ...defaultClientConditions],
+     dedupe: ["react", "react-dom"],
+   },
+   ```
+
+   ```json
+   "paths": {
+     "react": ["./node_modules/@types/react"],
+     "react/*": ["./node_modules/@types/react/*"]
+   }
+   ```
+
+   `paths` goes into `compilerOptions`. Svelte needs neither.
+
+A page that does not start from an example also needs `"customConditions": ["source"]` in the `compilerOptions` of its tsconfig, next to `conditions` in the Vite config. Both make the tools read the packages from their sources.
+
+These steps use [bun](https://bun.sh), as the examples do. npm does not know `link:`; write `file:` there.
 
 ### `beamer-api`
 

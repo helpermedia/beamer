@@ -22,6 +22,9 @@ pub struct ConfigFile {
     pub plugin_code: String,
     /// Vendor display name.
     pub vendor: Option<String>,
+    /// The bundle identifier, the base of those of the plugin's formats
+    /// (default: `com.<vendor>.<package>`).
+    pub bundle_id: Option<String>,
     /// Plugin URL.
     pub url: Option<String>,
     /// Support email.

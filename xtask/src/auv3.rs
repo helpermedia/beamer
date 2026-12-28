@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::build::{clang_arches, clang_path_flags, get_version_info};
-use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, shorten_path, to_au_bundle_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, shorten_path, uninstall_bundle, Arch, AuCodes, AuNames, BundleNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::AppexPlistConfig;
 
 /// Where an installed app lives, relative to the home directory.
@@ -55,7 +55,8 @@ pub fn bundle_auv3(
     let path_flags = clang_path_flags(workspace_root)?;
     let (version_string, version_int) = get_version_info(&package_info.version)?;
 
-    let bundle_name = to_au_bundle_name(package);
+    let bundle_names = BundleNames::detect(package, &package_info.dir)?;
+    let bundle_name = bundle_names.app();
     let bundle_dir = target_dir.join(&bundle_name);
     let contents_dir = bundle_dir.join("Contents");
     let app_resources_dir = contents_dir.join("Resources");
@@ -78,8 +79,8 @@ pub fn bundle_auv3(
     fs::create_dir_all(&frameworks_dir).map_err(|e| format!("Failed to create Frameworks dir: {}", e))?;
 
     // Create the .appex bundle structure
-    let executable_name = bundle_name.trim_end_matches(".app");
-    let appex_name = format!("{}.appex", executable_name);
+    let executable_name = bundle_names.binary_name.as_str();
+    let appex_name = format!("{}.appex", bundle_names.file_name);
     let appex_dir = plugins_dir.join(&appex_name);
     let appex_contents_dir = appex_dir.join("Contents");
     let appex_macos_dir = appex_contents_dir.join("MacOS");
@@ -100,8 +101,8 @@ pub fn bundle_auv3(
     //     │   │   └── Info.plist
     //     │   └── _CodeSignature/
     //     └── Current -> A  (symlink)
-    let framework_name = format!("{}AU", executable_name);
-    let framework_bundle_id = format!("com.beamer.{}.framework", package);
+    let framework_name = bundle_names.framework();
+    let framework_bundle_id = format!("{}.framework", bundle_names.bundle_id);
     let framework_dir = frameworks_dir.join(format!("{}.framework", framework_name));
 
     // Create versioned directory structure
@@ -156,7 +157,7 @@ pub fn bundle_auv3(
     <string>{version}</string>
 </dict>
 </plist>
-"#, framework_name = framework_name, bundle_id = framework_bundle_id, version = version_string);
+"#, framework_name = xml_text(&framework_name), bundle_id = framework_bundle_id, version = version_string);
     fs::write(version_a_resources.join("Info.plist"), framework_plist)
         .map_err(|e| format!("Failed to write framework Info.plist: {}", e))?;
 
@@ -260,7 +261,7 @@ pub fn bundle_auv3(
 
     // Create appex Info.plist with NSExtension (out-of-process/XPC mode)
     let appex_info_plist = create_appex_info_plist(&AppexPlistConfig {
-        package,
+        bundle_id: &bundle_names.bundle_id,
         executable_name,
         codes: &codes,
         subcategories: &detect_subcategories(&package_info.dir),
@@ -277,7 +278,7 @@ pub fn bundle_auv3(
         .map_err(|e| format!("Failed to write appex Info.plist: {}", e))?;
 
     // Create container app Info.plist
-    let app_info_plist = create_app_info_plist(package, executable_name, &version_string);
+    let app_info_plist = create_app_info_plist(&bundle_names, &version_string);
     fs::write(contents_dir.join("Info.plist"), app_info_plist)
         .map_err(|e| format!("Failed to write app Info.plist: {}", e))?;
 
@@ -334,7 +335,7 @@ pub fn bundle_auv3(
 
     // Install if requested
     if install {
-        install_auv3(&bundle_dir, &bundle_name, verbose)?;
+        install_auv3(&bundle_dir, &bundle_name, &bundle_names.bundle_id, verbose)?;
     } else {
         crate::status!("  {}", bundle_name);
     }
@@ -369,7 +370,7 @@ pub(crate) fn generate_appex_stub_source(plugin_name: &str) -> String {
 ///
 /// The container app is a minimal stub that triggers pluginkit registration.
 /// It's marked as LSBackgroundOnly so it doesn't show in the Dock.
-fn create_app_info_plist(package: &str, executable_name: &str, version: &str) -> String {
+fn create_app_info_plist(names: &BundleNames, version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -380,11 +381,11 @@ fn create_app_info_plist(package: &str, executable_name: &str, version: &str) ->
     <key>CFBundleExecutable</key>
     <string>{executable}</string>
     <key>CFBundleIdentifier</key>
-    <string>com.beamer.{package}</string>
+    <string>{bundle_id}</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>{executable}</string>
+    <string>{name}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>
@@ -401,8 +402,9 @@ fn create_app_info_plist(package: &str, executable_name: &str, version: &str) ->
 </plist>
 "#,
         min_os = MACOS_DEPLOYMENT_TARGET,
-        executable = executable_name,
-        package = package,
+        executable = xml_text(&names.binary_name),
+        name = xml_text(&names.file_name),
+        bundle_id = names.bundle_id,
         version = version
     )
 }
@@ -432,8 +434,8 @@ pub(crate) fn create_appex_info_plist(config: &AppexPlistConfig) -> String {
         "com.apple.AudioUnit"
     };
 
-    // Create the plugin display name from vendor and plugin name
-    // Format: "Vendor: Plugin Name" (e.g., "Beamer Framework: Beamer Synthesizer")
+    // Create the plugin display name from vendor and plugin name.
+    // Format: "Vendor: Plugin Name" (e.g., "Beamer: Beamer Synthesizer").
     let plugin_display_name = match (config.vendor_name, config.plugin_name) {
         (Some(vendor), Some(name)) => format!("{}: {}", vendor, name),
         (None, Some(name)) => format!("Beamer: {}", name),
@@ -451,7 +453,7 @@ pub(crate) fn create_appex_info_plist(config: &AppexPlistConfig) -> String {
     <key>CFBundleExecutable</key>
     <string>{executable}</string>
     <key>CFBundleIdentifier</key>
-    <string>com.beamer.{package}.audiounit</string>
+    <string>{bundle_id}.audiounit</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -506,8 +508,8 @@ pub(crate) fn create_appex_info_plist(config: &AppexPlistConfig) -> String {
 </plist>
 "#,
         system_keys = config.system_keys,
-        executable = config.executable_name,
-        package = config.package,
+        executable = xml_text(config.executable_name),
+        bundle_id = config.bundle_id,
         extension_point = extension_point,
         extension_class = config.extension_class,
         manufacturer = xml_text(&config.codes.manufacturer),
@@ -526,8 +528,8 @@ pub(crate) fn create_appex_info_plist(config: &AppexPlistConfig) -> String {
 ///
 /// AUv3 app extensions must be installed as apps (not in the Components folder).
 /// The system discovers them when the containing app is launched.
-fn install_auv3(bundle_dir: &Path, bundle_name: &str, verbose: bool) -> Result<(), String> {
-    let dest = install_bundle(bundle_dir, bundle_name, INSTALL_DIR, verbose)?;
+fn install_auv3(bundle_dir: &Path, bundle_name: &str, bundle_id: &str, verbose: bool) -> Result<(), String> {
+    let dest = install_bundle(bundle_dir, bundle_name, bundle_id, INSTALL_DIR, verbose)?;
 
     // Launch the app briefly to trigger pluginkit registration.
     // AUv3 extensions are registered when their containing app is first launched.
@@ -553,8 +555,30 @@ fn install_auv3(bundle_dir: &Path, bundle_name: &str, verbose: bool) -> Result<(
 /// Removes an installed AUv3 app and returns whether there was one.
 ///
 /// The caller refreshes the Audio Unit registry afterwards.
-pub fn uninstall_auv3(package: &str) -> Result<bool, String> {
+pub fn uninstall_auv3(names: &BundleNames) -> Result<bool, String> {
     // The system drops the extension's registration by itself once the app is
     // gone, so removing the app is all it takes here.
-    uninstall_bundle(&to_au_bundle_name(package), INSTALL_DIR)
+    uninstall_bundle(&names.app(), &names.bundle_id, INSTALL_DIR)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_plist_names_the_bundle_and_its_binary() {
+        let names = BundleNames {
+            file_name: "Cut, & Boost".to_string(),
+            binary_name: "cut-boost".to_string(),
+            bundle_id: "org.example.cut-boost".to_string(),
+        };
+        let plist = create_app_info_plist(&names, "1.2.3");
+        for (key, value) in [
+            ("CFBundleExecutable", "cut-boost"),
+            ("CFBundleIdentifier", "org.example.cut-boost"),
+            ("CFBundleName", "Cut, &amp; Boost"),
+        ] {
+            assert!(plist.contains(&format!("<key>{key}</key>\n    <string>{value}</string>")), "{key}: {plist}");
+        }
+    }
 }

@@ -18,7 +18,7 @@ cd beamer
 cargo xtask bundle gain --auv3 --vst3 --release --install
 ```
 
-`cargo xtask` is the build tool of the repository and runs inside it. This builds the gain example as an AUv3 and a VST3 and installs both. Rescan the plugins in your DAW and load **Beamer Gain**.
+`cargo xtask` is Beamer's build tool. This builds the gain example as an AUv3 and a VST3 and installs both. Rescan the plugins in your DAW and load **Beamer Gain**.
 
 The gain example has no editor: the host shows its parameter in a generic view of its own. Bundle `delay` the same way to see one with an editor.
 
@@ -26,12 +26,60 @@ On iOS a plugin ships inside an app, which Beamer makes the plugin's own app: `c
 
 ## A Plugin of Your Own
 
+A plugin is a project of its own, next to the clone of Beamer. It uses the framework and the build tool from there:
+
+```
+beamer/                  the clone from above
+my-gain/                 your plugin
+├── .cargo/config.toml   finds the build tool
+├── Cargo.toml
+├── Config.toml          describes the plugin
+└── src/lib.rs
+```
+
 Start from the gain example, the smallest one:
 
-1. Copy `examples/gain` to a folder of your own inside the repository (for example `plugins/my-gain`) and give the package a name of its own in its `Cargo.toml` (`name = "my-gain"`).
-2. Add the folder to `[workspace] members` in the root `Cargo.toml`.
-3. In its `Config.toml`, set `name` and `vendor`, then pick a `manufacturer_code` and a `plugin_code` of your own: four characters each, which identify the plugin to hosts.
-4. Build it with `cargo xtask bundle my-gain --auv3 --vst3 --release --install`.
+1. Copy `beamer/examples/gain` to `my-gain`, next to `beamer`.
+2. Replace its `Cargo.toml`, which takes its settings from Beamer's repository:
+
+   ```toml
+   [package]
+   name = "my-gain"
+   version = "0.1.0"
+   edition = "2021"
+
+   [lib]
+   crate-type = ["cdylib"]
+
+   [features]
+   au = ["beamer/au"]
+   vst3 = ["beamer/vst3"]
+
+   [dependencies]
+   # The check logs in debug builds when process() allocates memory.
+   beamer = { path = "../beamer/crates/beamer", features = ["allocation-check"] }
+
+   [profile.release]
+   lto = true
+   codegen-units = 1
+   strip = true
+   ```
+
+3. Create `.cargo/config.toml`, which makes `cargo xtask` run Beamer's build tool:
+
+   ```toml
+   [alias]
+   xtask = "run --manifest-path ../beamer/Cargo.toml --package xtask --"
+   ```
+
+4. In `Config.toml`, set `name` and `vendor`, which also name the plugin's bundles, then pick a `manufacturer_code` and a `plugin_code` of your own: four characters each, which identify the plugin to hosts. `url` and `email` are still those of the example: put yours there or remove them.
+5. Build it from the `my-gain` folder:
+
+   ```bash
+   cargo xtask bundle my-gain --auv3 --vst3 --release --install
+   ```
+
+The plugin builds with whatever the clone holds, so `git pull` there gives it the newest Beamer. To stay on one version, check out a tag or a commit in the clone.
 
 ## The Rust Side
 
@@ -156,7 +204,7 @@ Bundle the plugin again and the host opens this page as its editor. `__BEAMER__`
 
 ### Beyond One Slider
 
-- **Frameworks and packages.** A `webview/` folder with a `package.json` is a web project with a build step: `cargo xtask bundle` writes the model's ids and types into `webview/src/model-types.ts`, checks the page against them with its `check` script, runs its build and embeds `webview/dist/`. A typo in a parameter id is then a compile error of the page (see [Model Types](WEBVIEW.md#model-types)). The packages in `packages/` give such a project types for `__BEAMER__` (`beamer-api`), unstyled dials, sliders, switches and more (`beamer-controls`) and components for React (`beamer-react`) and Svelte (`beamer-svelte`). They are not on npm yet; inside the repository the examples use them through its bun workspace. A web project of your own joins it when you add its folder (`plugins/my-gain/webview`) to `workspaces` in the root `package.json`. See [Packages for the Web UI](WEBVIEW.md#packages-for-the-web-ui).
+- **Frameworks and packages.** A `webview/` folder with a `package.json` is a web project with a build step: `cargo xtask bundle` writes the model's ids and types into `webview/src/model-types.ts`, checks the page against them with its `check` script, runs its build and embeds `webview/dist/`. A typo in a parameter id is then a compile error of the page (see [Model Types](WEBVIEW.md#model-types)). The packages in `packages/` give such a project types for `__BEAMER__` (`beamer-api`), unstyled dials, sliders, switches and more (`beamer-controls`) and components for React (`beamer-react`) and Svelte (`beamer-svelte`). They are not on npm yet, so your project links them from the clone. See [In a Project of Your Own](WEBVIEW.md#in-a-project-of-your-own).
 - **Examples to start from.** `delay` is plain HTML and JavaScript without a build step. `compressor` and `midi-transform` use React, `drum-synth` and `tuner` use Svelte. The [examples](../examples/README.md#editors) show each editor.
 - **Data from the audio thread.** Meters, levels and notes come to the page from senders the processor writes to without allocating. See [Data from the Audio Thread](WEBVIEW.md#data-from-the-audio-thread).
 - **State beyond parameters.** `State` fields of the model (a tab the editor shows, a pan law) are saved with the project and read and set from the page. See [State Methods](WEBVIEW.md#state-methods).

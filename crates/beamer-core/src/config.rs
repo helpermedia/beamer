@@ -393,8 +393,8 @@ pub struct Config {
     /// [`logging`](crate::logging)).
     pub log_level: Option<crate::logging::LogLevel>,
 
-    /// The subsystem the messages are logged under, as in
-    /// `com.beamer.<package>`.
+    /// The subsystem the messages are logged under: the plugin's bundle
+    /// identifier.
     pub log_subsystem: &'static str,
 
     /// The web UI's files, embedded in the binary. Set by the proc macro
@@ -747,8 +747,9 @@ impl Config {
     /// system log, under `subsystem` (see [`logging`](crate::logging)).
     ///
     /// Without this the plugin installs no logger. `#[beamer::export]`
-    /// sets it from `log_level` in `Config.toml`, with the subsystem
-    /// `com.beamer.<package>`.
+    /// sets it from `log_level` in `Config.toml`, with the plugin's bundle
+    /// identifier as the subsystem (`com.<vendor>.<package>` or the
+    /// `bundle_id` in `Config.toml`).
     pub const fn with_logging(
         mut self,
         level: crate::logging::LogLevel,
@@ -761,8 +762,8 @@ impl Config {
 
     /// The subsystem of the plugin's messages in the system log, for a
     /// plugin that logs without a level of its own: a diagnostics build or
-    /// one with the allocation check. `#[beamer::export]` sets it to
-    /// `com.beamer.<package>`.
+    /// one with the allocation check. `#[beamer::export]` sets it to the
+    /// plugin's bundle identifier.
     pub const fn with_log_subsystem(mut self, subsystem: &'static str) -> Self {
         self.log_subsystem = subsystem;
         self

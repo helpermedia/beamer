@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::build::{clang_arches, clang_path_flags, diagnostics_flags, get_version_info, write_au_headers};
-use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, separate_auv2_subtype, shorten_path, to_auv2_component_name, to_separate_auv2_component_name, uninstall_bundle, Arch, AuCodes, AuNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{au_tags, codesign_bundle, combine_or_rename_binaries, detect_au_component_info, detect_subcategories, install_bundle, plist_strings, refresh_au_registry, xml_text, separate_auv2_subtype, shorten_path, uninstall_bundle, Arch, AuCodes, AuNames, BundleNames, PathExt, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::ComponentPlistConfig;
 
 /// Where an installed component lives, relative to the home directory.
@@ -27,11 +27,11 @@ pub fn bundle_auv2(
     verbose: bool,
 ) -> Result<(), String> {
     // Create AUv2 .component bundle structure:
-    // BeamerGain.component/
+    // Beamer Gain.component/
     // ├── Contents/
     // │   ├── Info.plist       ← AudioComponents + factoryFunction
     // │   ├── MacOS/
-    // │   │   ├── BeamerGain     ← Component binary with factory symbol
+    // │   │   ├── Beamer Gain    ← Component binary with factory symbol
     // │   │   └── libgain.dylib  ← Plugin's Rust library
     // │   ├── Resources/
     // │   └── PkgInfo
@@ -44,10 +44,11 @@ pub fn bundle_auv2(
     // A separate AUv2 is a plugin of its own next to the AUv3: another
     // bundle, plugin code, name and bundle identifier. Its classes and
     // factory get other names through the code.
+    let bundle_names = BundleNames::detect(package, &package_info.dir)?;
     let bundle_name = if separate {
-        to_separate_auv2_component_name(package)
+        bundle_names.separate_auv2()
     } else {
-        to_auv2_component_name(package)
+        bundle_names.auv2()
     };
     let bundle_dir = target_dir.join(&bundle_name);
     let contents_dir = bundle_dir.join("Contents");
@@ -77,9 +78,9 @@ pub fn bundle_auv2(
         detected_plugin_name = detected_plugin_name.map(|name| format!("{name} AUv2"));
     }
     let bundle_id = if separate {
-        format!("com.beamer.{package}.auv2.component")
+        format!("{}.auv2.component", bundle_names.bundle_id)
     } else {
-        format!("com.beamer.{package}.component")
+        format!("{}.component", bundle_names.bundle_id)
     };
     crate::verbose!(
         verbose,
@@ -109,7 +110,12 @@ pub fn bundle_auv2(
     let arch_str = if arches.len() > 1 { "universal" } else { arches[0] };
     crate::verbose!(verbose, "    Building component ({})...", arch_str);
 
-    let executable_name = bundle_name.trim_end_matches(".component");
+    let executable_name = if separate {
+        format!("{} AUv2", bundle_names.binary_name)
+    } else {
+        bundle_names.binary_name.clone()
+    };
+    let executable_name = executable_name.as_str();
     let binary_dest = macos_dir.join(executable_name);
 
     // Copy the dylib next to the component binary and give the copy an install
@@ -204,7 +210,7 @@ pub fn bundle_auv2(
 
     // Install if requested
     if install {
-        install_auv2(&bundle_dir, &bundle_name, verbose)?;
+        install_auv2(&bundle_dir, &bundle_name, &bundle_names.bundle_id, verbose)?;
     } else {
         crate::status!("  {}", bundle_name);
     }
@@ -284,7 +290,7 @@ fn create_component_info_plist(config: &ComponentPlistConfig) -> String {
 </plist>
 "#,
         min_os = MACOS_DEPLOYMENT_TARGET,
-        executable = config.executable_name,
+        executable = xml_text(config.executable_name),
         bundle_id = config.bundle_id,
         manufacturer = xml_text(&config.codes.manufacturer),
         component_type = xml_text(&config.codes.component_type),
@@ -298,8 +304,8 @@ fn create_component_info_plist(config: &ComponentPlistConfig) -> String {
     )
 }
 
-fn install_auv2(bundle_dir: &Path, bundle_name: &str, verbose: bool) -> Result<(), String> {
-    let dest = install_bundle(bundle_dir, bundle_name, INSTALL_DIR, verbose)?;
+fn install_auv2(bundle_dir: &Path, bundle_name: &str, bundle_id: &str, verbose: bool) -> Result<(), String> {
+    let dest = install_bundle(bundle_dir, bundle_name, bundle_id, INSTALL_DIR, verbose)?;
 
     // Refresh AU cache to pick up the new component
     refresh_au_registry(verbose);
@@ -309,12 +315,12 @@ fn install_auv2(bundle_dir: &Path, bundle_name: &str, verbose: bool) -> Result<(
     Ok(())
 }
 
-/// Removes the installed AUv2 components of a package, the separate one
+/// Removes the installed AUv2 components with these names, the separate one
 /// too. Returns whether there was one.
 ///
 /// The caller refreshes the Audio Unit registry afterwards.
-pub fn uninstall_auv2(package: &str) -> Result<bool, String> {
-    let removed = uninstall_bundle(&to_auv2_component_name(package), INSTALL_DIR)?;
-    let removed_separate = uninstall_bundle(&to_separate_auv2_component_name(package), INSTALL_DIR)?;
+pub fn uninstall_auv2(names: &BundleNames) -> Result<bool, String> {
+    let removed = uninstall_bundle(&names.auv2(), &names.bundle_id, INSTALL_DIR)?;
+    let removed_separate = uninstall_bundle(&names.separate_auv2(), &names.bundle_id, INSTALL_DIR)?;
     Ok(removed || removed_separate)
 }

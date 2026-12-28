@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::util::{combine_or_rename_binaries, to_au_bundle_name, to_auv2_component_name, to_separate_auv2_component_name, to_vst3_bundle_name, to_vst3_executable_name, Arch, AuNames, PathExt, IOS_DEPLOYMENT_TARGET, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
+use crate::util::{combine_or_rename_binaries, Arch, AuNames, BundleNames, PathExt, IOS_DEPLOYMENT_TARGET, MACOS_DEPLOYMENT_TARGET, MACOS_MIN_VERSION_FLAG};
 use crate::model_types::{check_script, CheckMode};
 use crate::BundleConfig;
 
@@ -343,15 +343,22 @@ pub fn current_target() -> &'static str {
 /// output, which then ships in the bundle and lets dyld bind a later request
 /// for that path to the plugin. Name the dylib after the bundle binary,
 /// relative to the loading image, instead.
-fn vst3_rustc_args(package: &str, target: &str) -> Vec<String> {
+fn vst3_rustc_args(executable_name: &str, target: &str) -> Vec<String> {
     // The install name is a Mach-O concept, so only Apple targets get it.
     if !target.ends_with("-apple-darwin") {
         return Vec::new();
     }
 
     vec![
+        // One argument each: `-Wl` splits its value at a comma.
         "-C".to_string(),
-        format!("link-arg=-Wl,-install_name,@loader_path/{}", to_vst3_executable_name(package)),
+        "link-arg=-Xlinker".to_string(),
+        "-C".to_string(),
+        "link-arg=-install_name".to_string(),
+        "-C".to_string(),
+        "link-arg=-Xlinker".to_string(),
+        "-C".to_string(),
+        format!("link-arg=@loader_path/{executable_name}"),
         "-C".to_string(),
         format!("link-arg={MACOS_MIN_VERSION_FLAG}"),
     ]
@@ -377,7 +384,10 @@ fn plugin_rustc_args(
             let objc_lib_dir = compile_plugin_objc(package, &names, workspace_root, target, diagnostics)?;
             auv3_rustc_args(package, &names, &objc_lib_dir, target)
         }
-        Format::Vst3 => Ok(vst3_rustc_args(package, target)),
+        Format::Vst3 => {
+            let names = BundleNames::detect(package, &crate::util::find_package(package, workspace_root)?.dir)?;
+            Ok(vst3_rustc_args(&names.binary_name, target))
+        }
     }
 }
 
@@ -916,10 +926,11 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
         }
     }
 
+    let names = BundleNames::detect(package, &crate::util::find_package(package, workspace_root)?.dir)?;
+
     // Clean previous VST3 bundle.
     if config.build_vst3 {
-        let vst3_bundle_name = to_vst3_bundle_name(package);
-        let vst3_path = target_dir.join(&vst3_bundle_name);
+        let vst3_path = target_dir.join(names.vst3());
         if vst3_path.exists() {
             crate::verbose!(verbose, "    Removing: {}", vst3_path.display());
             fs::remove_dir_all(&vst3_path).map_err(|e| e.to_string())?;
@@ -928,7 +939,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
 
     // Clean previous AUv2 component bundles, the separate one too.
     if config.build_auv2 || config.build_auv2_separate {
-        for auv2_bundle_name in [to_auv2_component_name(package), to_separate_auv2_component_name(package)] {
+        for auv2_bundle_name in [names.auv2(), names.separate_auv2()] {
             let component_path = target_dir.join(&auv2_bundle_name);
             if component_path.exists() {
                 crate::verbose!(verbose, "    Removing: {}", component_path.display());
@@ -939,7 +950,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
 
     // Clean previous iOS app bundle.
     if config.build_ios_simulator {
-        let app_path = target_dir.join(crate::ios::SIMULATOR_DIR).join(to_au_bundle_name(package));
+        let app_path = target_dir.join(crate::ios::SIMULATOR_DIR).join(names.app());
         if app_path.exists() {
             crate::verbose!(verbose, "    Removing: {}", app_path.display());
             fs::remove_dir_all(&app_path).map_err(|e| e.to_string())?;
@@ -948,8 +959,7 @@ pub fn clean_build_caches(workspace_root: &Path, config: &BundleConfig) -> Resul
 
     // Clean previous AUv3 app bundle.
     if config.build_auv3 {
-        let auv3_bundle_name = to_au_bundle_name(package);
-        let app_path = target_dir.join(&auv3_bundle_name);
+        let app_path = target_dir.join(names.app());
         if app_path.exists() {
             crate::verbose!(verbose, "    Removing: {}", app_path.display());
             fs::remove_dir_all(&app_path).map_err(|e| e.to_string())?;
@@ -1472,17 +1482,23 @@ mod tests {
     fn test_vst3_rustc_args() {
         let deployment_target = deployment_target_link_arg("aarch64-apple-darwin").unwrap();
         assert_eq!(
-            vst3_rustc_args("midi-transform", "aarch64-apple-darwin"),
+            vst3_rustc_args("Beamer Gain", "aarch64-apple-darwin"),
             [
                 "-C",
-                "link-arg=-Wl,-install_name,@loader_path/BeamerMidiTransform",
+                "link-arg=-Xlinker",
+                "-C",
+                "link-arg=-install_name",
+                "-C",
+                "link-arg=-Xlinker",
+                "-C",
+                "link-arg=@loader_path/Beamer Gain",
                 "-C",
                 deployment_target.as_str(),
             ]
         );
 
         // Only Mach-O has install names.
-        assert!(vst3_rustc_args("midi-transform", "x86_64-pc-windows-msvc").is_empty());
+        assert!(vst3_rustc_args("Beamer Gain", "x86_64-pc-windows-msvc").is_empty());
     }
 
     fn names(component_type: &str, subtype: &str, manufacturer: &str) -> AuNames {

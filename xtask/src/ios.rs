@@ -13,7 +13,7 @@ use crate::build::{clang_path_flags, clang_target_flags, get_version_info, IOS_S
 use crate::util::{
     codesign_bundle, detect_app_settings, detect_au_component_info, detect_editor_background_color,
     detect_subcategories,
-    to_au_bundle_name, xml_text, AuCodes, AuNames, PathExt, IOS_DEPLOYMENT_TARGET,
+    xml_text, AuCodes, AuNames, BundleNames, PathExt, IOS_DEPLOYMENT_TARGET,
 };
 use crate::AppexPlistConfig;
 
@@ -60,8 +60,9 @@ pub fn bundle_ios_simulator(
     let target_flags = clang_target_flags(IOS_SIMULATOR_TARGET)?;
     let (version_string, version_int) = get_version_info(&package_info.version)?;
 
-    let bundle_name = to_au_bundle_name(package);
-    let executable_name = bundle_name.trim_end_matches(".app");
+    let bundle_names = BundleNames::detect(package, &package_info.dir)?;
+    let bundle_name = bundle_names.app();
+    let executable_name = bundle_names.binary_name.as_str();
     let bundle_dir = target_dir.join(SIMULATOR_DIR).join(&bundle_name);
 
     crate::status!("  Creating iOS app (simulator)...");
@@ -75,15 +76,15 @@ pub fn bundle_ios_simulator(
     let names = AuNames::new(package, &codes);
     let (_, _, _, detected_plugin_name, detected_vendor_name, has_editor) =
         detect_au_component_info(&package_info.dir);
-    let plugin_name = detected_plugin_name.as_deref().unwrap_or(executable_name);
+    let plugin_name = detected_plugin_name.as_deref().unwrap_or(&bundle_names.file_name);
     let system_keys = ios_plist_keys("iPhoneSimulator");
 
     // The framework: the plugin's library under an install name that the
     // app and the appex both find through their own search path. The two
     // sit at different depths of the bundle, so a name relative to the
     // loading binary cannot serve both.
-    let framework_name = format!("{}AU", executable_name);
-    let framework_bundle_id = format!("com.beamer.{}.framework", package);
+    let framework_name = bundle_names.framework();
+    let framework_bundle_id = format!("{}.framework", bundle_names.bundle_id);
     let frameworks_dir = bundle_dir.join("Frameworks");
     let framework_dir = frameworks_dir.join(format!("{}.framework", framework_name));
     fs::create_dir_all(&framework_dir).map_err(|e| format!("Failed to create framework dir: {}", e))?;
@@ -96,7 +97,7 @@ pub fn bundle_ios_simulator(
     )?;
     write(
         &framework_dir.join("Info.plist"),
-        &framework_info_plist(&framework_name, &framework_bundle_id, &version_string, &system_keys),
+        &framework_info_plist(&xml_text(&framework_name), &framework_bundle_id, &version_string, &system_keys),
     )?;
 
     // Sources that are generated per plugin.
@@ -106,7 +107,7 @@ pub fn bundle_ios_simulator(
     // The appex: a stub that links the framework, started by the system's
     // extension entry point.
     crate::verbose!(verbose, "    Building appex executable...");
-    let appex_dir = bundle_dir.join("PlugIns").join(format!("{}.appex", executable_name));
+    let appex_dir = bundle_dir.join("PlugIns").join(format!("{}.appex", bundle_names.file_name));
     fs::create_dir_all(&appex_dir).map_err(|e| format!("Failed to create appex dir: {}", e))?;
     let appex_stub_path = gen_dir.join("appex_stub.m");
     write(&appex_stub_path, &crate::auv3::generate_appex_stub_source(package))?;
@@ -122,7 +123,7 @@ pub fn bundle_ios_simulator(
         "build the appex",
     )?;
     let appex_info_plist = crate::auv3::create_appex_info_plist(&AppexPlistConfig {
-        package,
+        bundle_id: &bundle_names.bundle_id,
         executable_name,
         codes: &codes,
         subcategories: &detect_subcategories(&package_info.dir),
@@ -148,7 +149,7 @@ pub fn bundle_ios_simulator(
     write(
         &gen_dir.join("BeamerAppConfig.h"),
         &app_config_header(
-            package,
+            &bundle_names.bundle_id,
             plugin_name,
             &names.wrapper_class,
             &codes,
@@ -185,8 +186,7 @@ pub fn bundle_ios_simulator(
     write(
         &bundle_dir.join("Info.plist"),
         &app_info_plist(
-            package,
-            executable_name,
+            &bundle_names,
             plugin_name,
             &version_string,
             &system_keys,
@@ -303,14 +303,16 @@ fn microphone_usage(plugin_name: &str, from_config: Option<&str>) -> String {
 /// is a class of BeamerApp.m), every orientation and, for a plugin with an
 /// audio input, why it asks for the microphone.
 fn app_info_plist(
-    package: &str,
-    executable_name: &str,
+    names: &BundleNames,
     plugin_name: &str,
     version: &str,
     system_keys: &str,
     microphone_usage: Option<String>,
 ) -> String {
     let display_name = xml_text(plugin_name);
+    let executable_name = xml_text(&names.binary_name);
+    let bundle_name = xml_text(&names.file_name);
+    let bundle_id = &names.bundle_id;
     let microphone = match microphone_usage {
         Some(usage) => format!(
             "\n    <key>NSMicrophoneUsageDescription</key>\n    <string>{}</string>",
@@ -328,11 +330,11 @@ fn app_info_plist(
     <key>CFBundleExecutable</key>
     <string>{executable_name}</string>
     <key>CFBundleIdentifier</key>
-    <string>com.beamer.{package}</string>
+    <string>{bundle_id}</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>{executable_name}</string>
+    <string>{bundle_name}</string>
     <key>CFBundleDisplayName</key>
     <string>{display_name}</string>
     <key>CFBundlePackageType</key>
@@ -393,7 +395,7 @@ fn fourcc_literal(code: &str) -> Result<String, String> {
 
 /// The header that tells the app's sources which plugin they are for.
 fn app_config_header(
-    package: &str,
+    bundle_id: &str,
     plugin_name: &str,
     unit_class: &str,
     codes: &AuCodes,
@@ -432,7 +434,7 @@ fn app_config_header(
 #define BEAMER_APP_KEEPS_SCREEN_ON {keeps_screen_on}
 
 // The subsystem of the plugin in the system log. The app logs under it too.
-#define BEAMER_APP_LOG_SUBSYSTEM "com.beamer.{package}"
+#define BEAMER_APP_LOG_SUBSYSTEM "{bundle_id}"
 "#,
         component_type = codes.component_type,
         subtype = codes.subtype,
@@ -478,6 +480,14 @@ mod tests {
         }
     }
 
+    fn bundle_names(package: &str, name: &str) -> BundleNames {
+        BundleNames {
+            file_name: name.to_string(),
+            binary_name: name.to_string(),
+            bundle_id: format!("com.beamer.{package}"),
+        }
+    }
+
     #[test]
     fn test_fourcc_literal() {
         assert_eq!(fourcc_literal("aufx").unwrap(), "0x61756678");
@@ -497,7 +507,7 @@ mod tests {
     #[test]
     fn test_app_config_header() {
         let header =
-            app_config_header("tuner", "Say \"Tune\"", "BeamerTunerAuWrapper_00", &codes(), [23, 24, 25], false, true)
+            app_config_header("com.beamer.tuner", "Say \"Tune\"", "BeamerTunerAuWrapper_00", &codes(), [23, 24, 25], false, true)
                 .unwrap();
         // A quote in the name does not end the string.
         assert!(header.contains(r#"#define BEAMER_APP_NAME @"Say \"Tune\"""#));
@@ -514,7 +524,7 @@ mod tests {
         let keys = ios_plist_keys("iPhoneSimulator");
         let usage = microphone_usage("Beamer Tuner", None);
         assert_eq!(usage, "Beamer Tuner uses the microphone as its audio input.");
-        let effect = app_info_plist("tuner", "BeamerTuner", "Beamer Tuner", "1.0.0", &keys, Some(usage));
+        let effect = app_info_plist(&bundle_names("tuner", "Beamer Tuner"), "Beamer Tuner", "1.0.0", &keys, Some(usage));
         assert!(effect.contains("NSMicrophoneUsageDescription"));
         assert!(effect.contains("<string>Beamer Tuner uses the microphone as its audio input.</string>"));
         assert!(effect.contains("<string>com.beamer.tuner</string>"));
@@ -524,19 +534,20 @@ mod tests {
         assert!(effect.contains("<string>BeamerAppSceneDelegate</string>"));
         assert!(include_str!("ios_app/BeamerApp.m").contains("@interface BeamerAppSceneDelegate"));
 
-        let instrument = app_info_plist("synthesizer", "BeamerSynthesizer", "Beamer Synthesizer", "1.0.0", &keys, None);
+        let instrument = app_info_plist(&bundle_names("synthesizer", "Beamer Synthesizer"), "Beamer Synthesizer", "1.0.0", &keys, None);
         assert!(!instrument.contains("NSMicrophoneUsageDescription"));
 
         // The plugin's own words, escaped for the plist.
         let own = microphone_usage("Beamer Tuner", Some("Listens to guitars & basses."));
-        let plist = app_info_plist("tuner", "BeamerTuner", "Beamer Tuner", "1.0.0", &keys, Some(own));
+        let plist = app_info_plist(&bundle_names("tuner", "Beamer Tuner"), "Beamer Tuner", "1.0.0", &keys, Some(own));
         assert!(plist.contains("<string>Listens to guitars &amp; basses.</string>"));
     }
 
     #[test]
     fn test_plist_text_is_escaped() {
         let keys = ios_plist_keys("iPhoneSimulator");
-        let plist = app_info_plist("fx", "BeamerFx", "Cut & Boost", "1.0.0", &keys, None);
+        let plist = app_info_plist(&bundle_names("fx", "Cut & Boost"), "Cut & Boost", "1.0.0", &keys, None);
         assert!(plist.contains("<string>Cut &amp; Boost</string>"));
+        assert!(!plist.contains("Cut & Boost"));
     }
 }

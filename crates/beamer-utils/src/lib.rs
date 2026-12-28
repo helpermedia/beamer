@@ -15,9 +15,12 @@
 //!   and parameter groups
 //! - [`web_ui`] - Where the web UI of a plugin comes from, for the export
 //!   macro and the bundler
+//! - [`bundle`] - The names of a plugin's bundles, for the export macro and
+//!   the bundler
 //! - [`color`] - The colors a `Config.toml` names, for the export macro
 //!   and the bundler
 
+pub mod bundle;
 pub mod color;
 pub mod hash;
 pub mod web_ui;

@@ -15,7 +15,7 @@ mod vst3;
 use std::path::PathBuf;
 use std::process::Command;
 
-use util::{print_error, Arch, AuCodes};
+use util::{print_error, Arch, AuCodes, BundleNames};
 
 // =============================================================================
 // Configuration Structs
@@ -23,7 +23,8 @@ use util::{print_error, Arch, AuCodes};
 
 /// Configuration for creating appex Info.plist (AUv3)
 pub struct AppexPlistConfig<'a> {
-    pub package: &'a str,
+    /// The plugin's bundle identifier, the base of the appex's.
+    pub bundle_id: &'a str,
     pub executable_name: &'a str,
     pub codes: &'a AuCodes,
     pub subcategories: &'a [String],
@@ -333,18 +334,23 @@ fn log_command(args: &[String]) {
             std::process::exit(1);
         }
     };
-    // The name goes into the predicate of the log command.
-    if !util::is_package_name(package) {
-        print_error(&format!("'{}' is not a package name", package));
-        std::process::exit(1);
-    }
     if !cfg!(target_os = "macos") {
         print_error("the log command reads the macOS system log and runs on macOS only");
         std::process::exit(1);
     }
 
     // The subsystem a plugin with `log_level` in its Config.toml logs under.
-    let subsystem = format!("com.beamer.{}", package);
+    // A bundle identifier has no quote that would end the predicate below.
+    let names = get_workspace_root()
+        .and_then(|workspace_root| util::find_package(package, &workspace_root))
+        .and_then(|package_info| BundleNames::detect(package, &package_info.dir));
+    let subsystem = match names {
+        Ok(names) => names.bundle_id,
+        Err(e) => {
+            print_error(&e);
+            std::process::exit(1);
+        }
+    };
     let mut command = std::process::Command::new("/usr/bin/log");
     match last {
         Some(time) => {
@@ -399,7 +405,7 @@ fn print_usage() {
     eprintln!("  --auv2-separate");
     eprintln!("            Build the AUv2 as a plugin of its own, to test it next to the AUv3:");
     eprintln!("            named \"<name> AUv2\", the plugin code with its last character");
-    eprintln!("            replaced by 2, bundle Beamer<Plugin>Auv2.component");
+    eprintln!("            replaced by 2, bundle \"<name> AUv2.component\"");
     eprintln!("  --auv3    Build AUv3 .app/.appex bundle (App Store distribution)");
     eprintln!("  --vst3    Build VST3 bundle");
     eprintln!("  --ios-simulator");
@@ -611,24 +617,21 @@ fn bundle(config: &BundleConfig) -> Result<(), String> {
 // =============================================================================
 
 fn uninstall(config: &UninstallConfig) -> Result<(), String> {
-    // The bundle names are built from the package name. With a path separator
-    // in it they would point outside the plugin folders.
-    if !util::is_package_name(&config.package) {
-        return Err(format!("invalid package name '{}'", config.package));
-    }
+    let package_info = util::find_package(&config.package, &get_workspace_root()?)?;
+    let names = BundleNames::detect(&config.package, &package_info.dir)?;
 
     status!("Uninstalling {}...", config.package);
 
     let mut removed_au = false;
     let result = (|| {
         if config.auv2 {
-            removed_au |= auv2::uninstall_auv2(&config.package)?;
+            removed_au |= auv2::uninstall_auv2(&names)?;
         }
         if config.auv3 {
-            removed_au |= auv3::uninstall_auv3(&config.package)?;
+            removed_au |= auv3::uninstall_auv3(&names)?;
         }
         if config.vst3 {
-            vst3::uninstall_vst3(&config.package)?;
+            vst3::uninstall_vst3(&names)?;
         }
         Ok(())
     })();

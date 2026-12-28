@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
+use beamer_utils::bundle;
 use beamer_utils::web_ui::{self, WebUi};
 use serde::Deserialize;
 
@@ -41,6 +42,7 @@ struct ConfigFile {
     manufacturer_code: String,
     plugin_code: String,
     vendor: Option<String>,
+    bundle_id: Option<String>,
     subcategories: Option<Vec<String>>,
     #[serde(default)]
     editor: EditorTable,
@@ -201,53 +203,78 @@ pub fn to_pascal_case(name: &str) -> String {
         .collect()
 }
 
-/// Whether `name` can be a Cargo package name: letters, digits, `-` and `_`.
-///
-/// The bundle names below are built from the package name, so a name with
-/// anything else in it (a path separator in particular) must not reach them.
-#[must_use]
-pub fn is_package_name(name: &str) -> bool {
-    !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+/// What the bundles of a plugin are called, on disk and for the system.
+#[derive(Debug, PartialEq)]
+pub struct BundleNames {
+    /// The name of each bundle without its extension: the plugin's name.
+    pub file_name: String,
+    /// The name of the binaries inside. The same, or the package name when
+    /// the tools cannot take it: codesign does not find a binary with an
+    /// accent in its name and the linker reads a comma in the name of a
+    /// framework as the start of a suffix.
+    pub binary_name: String,
+    /// The bundle identifier, the base of those of the parts of a bundle. The
+    /// plugin logs under it as well.
+    pub bundle_id: String,
 }
 
-/// Convert package name to the name of the binary inside a VST3 bundle.
-/// "gain" -> "BeamerGain"
-/// "midi-transform" -> "BeamerMidiTransform"
-#[must_use]
-pub fn to_vst3_executable_name(package: &str) -> String {
-    format!("Beamer{}", to_pascal_case(package))
-}
+impl BundleNames {
+    /// The names for a package, by its `Config.toml`. The identifier follows
+    /// the rule of the export macro.
+    pub fn detect(package: &str, package_dir: &Path) -> Result<Self, String> {
+        let config_path = package_dir.join("Config.toml");
+        if config_path.exists() {
+            let in_config = |error: String| format!("{}: {}", shorten_path(&config_path), error);
+            let toml_str = fs::read_to_string(&config_path).map_err(|e| in_config(e.to_string()))?;
+            let config = toml::from_str::<ConfigFile>(&toml_str).map_err(|e| in_config(e.to_string()))?;
+            return Self::new(package, Some(&config.name), config.vendor.as_deref(), config.bundle_id.as_deref())
+                .map_err(in_config);
+        }
 
-/// Convert package name to VST3 bundle name.
-/// "gain" -> "BeamerGain.vst3"
-/// "midi-transform" -> "BeamerMidiTransform.vst3"
-#[must_use]
-pub fn to_vst3_bundle_name(package: &str) -> String {
-    format!("Beamer{}.vst3", to_pascal_case(package))
-}
+        // A plugin that writes its `Config` in Rust.
+        let (_, _, _, plugin_name, vendor, _) = detect_au_component_info(package_dir);
+        Self::new(package, plugin_name.as_deref(), vendor.as_deref(), None)
+            .map_err(|error| format!("{package} has no Config.toml: {error}"))
+    }
 
-/// Convert package name to AUv3 app bundle name.
-/// "gain" -> "BeamerGain.app"
-/// "midi-transform" -> "BeamerMidiTransform.app"
-#[must_use]
-pub fn to_au_bundle_name(package: &str) -> String {
-    format!("Beamer{}.app", to_pascal_case(package))
-}
+    fn new(package: &str, plugin_name: Option<&str>, vendor: Option<&str>, chosen_id: Option<&str>) -> Result<Self, String> {
+        let file_name = bundle::file_name(plugin_name.unwrap_or(package))?;
+        let binary_name = if file_name.is_ascii() && !file_name.contains(',') { &file_name } else { package }.to_string();
+        Ok(Self { file_name, binary_name, bundle_id: bundle::bundle_id(chosen_id, vendor, package)? })
+    }
 
-/// Convert package name to AUv2 component bundle name.
-/// "gain" -> "BeamerGain.component"
-/// "midi-transform" -> "BeamerMidiTransform.component"
-#[must_use]
-pub fn to_auv2_component_name(package: &str) -> String {
-    format!("Beamer{}.component", to_pascal_case(package))
-}
+    /// "Beamer Gain" -> "Beamer Gain.vst3".
+    #[must_use]
+    pub fn vst3(&self) -> String {
+        format!("{}.vst3", self.file_name)
+    }
 
-/// Convert package name to the bundle name of its separate AUv2 (see
-/// [`separate_auv2_subtype`]).
-/// "gain" -> "BeamerGainAuv2.component"
-#[must_use]
-pub fn to_separate_auv2_component_name(package: &str) -> String {
-    format!("Beamer{}Auv2.component", to_pascal_case(package))
+    /// The app that holds an AUv3, also the app for iOS.
+    /// "Beamer Gain" -> "Beamer Gain.app".
+    #[must_use]
+    pub fn app(&self) -> String {
+        format!("{}.app", self.file_name)
+    }
+
+    /// "Beamer Gain" -> "Beamer Gain.component".
+    #[must_use]
+    pub fn auv2(&self) -> String {
+        format!("{}.component", self.file_name)
+    }
+
+    /// The bundle of a separate AUv2 (see [`separate_auv2_subtype`]).
+    /// "Beamer Gain" -> "Beamer Gain AUv2.component".
+    #[must_use]
+    pub fn separate_auv2(&self) -> String {
+        format!("{} AUv2.component", self.file_name)
+    }
+
+    /// The framework with the plugin's library inside the app of an AUv3.
+    /// "Beamer Gain" -> "Beamer Gain AU".
+    #[must_use]
+    pub fn framework(&self) -> String {
+        format!("{} AU", self.binary_name)
+    }
 }
 
 /// The plugin code of a separate AUv2: the plugin's code with its last
@@ -575,6 +602,7 @@ pub fn codesign_bundle(
 pub fn install_bundle(
     bundle_dir: &Path,
     bundle_name: &str,
+    bundle_id: &str,
     install_subdir: &[&str],
     verbose: bool,
 ) -> Result<PathBuf, String> {
@@ -589,6 +617,13 @@ pub fn install_bundle(
     // Remove existing installation. Unlike `exists`, this also finds a symlink
     // whose target is gone.
     if dest.symlink_metadata().is_ok() {
+        if let Some(other) = id_of_another_plugin(&dest, bundle_id) {
+            return Err(format!(
+                "{} is another plugin, with the identifier {}. Remove it by hand to install this one",
+                shorten_path(&dest),
+                other
+            ));
+        }
         fs::remove_dir_all(&dest)
             .map_err(|e| format!("Failed to remove old installation: {}", e))?;
     }
@@ -605,8 +640,9 @@ pub fn install_bundle(
 /// directory.
 ///
 /// Prints what happened and returns whether a bundle was removed. A bundle
-/// that is not installed is not an error.
-pub fn uninstall_bundle(bundle_name: &str, install_subdir: &[&str]) -> Result<bool, String> {
+/// that is not installed is not an error. One of another plugin that has the
+/// same name stays.
+pub fn uninstall_bundle(bundle_name: &str, bundle_id: &str, install_subdir: &[&str]) -> Result<bool, String> {
     let dest_dir = home_subdir(install_subdir)?;
     let dest = dest_dir.join(bundle_name);
 
@@ -615,12 +651,36 @@ pub fn uninstall_bundle(bundle_name: &str, install_subdir: &[&str]) -> Result<bo
         crate::status!("  {} is not installed", bundle_name);
         return Ok(false);
     }
+    if let Some(other) = id_of_another_plugin(&dest, bundle_id) {
+        crate::status!("  {} is another plugin, with the identifier {}: left alone", bundle_name, other);
+        return Ok(false);
+    }
 
     fs::remove_dir_all(&dest)
         .map_err(|e| format!("Failed to remove {}: {}", dest.display(), e))?;
     crate::status!("  {} removed from {}", bundle_name, shorten_path(&dest_dir));
 
     Ok(true)
+}
+
+/// The bundle identifier of the bundle at `path` when it is not one of the
+/// plugin with `bundle_id`. `None` for one of that plugin and for a bundle
+/// that does not tell.
+fn id_of_another_plugin(path: &Path, bundle_id: &str) -> Option<String> {
+    let output = Command::new("plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(path.join("Contents/Info.plist"))
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let found = String::from_utf8(output.stdout).ok()?.trim().to_string();
+    (!is_id_of_plugin(&found, bundle_id)).then_some(found)
+}
+
+/// Whether `id` is the bundle identifier of a plugin or that of one of its
+/// formats, which adds parts to it.
+fn is_id_of_plugin(id: &str, bundle_id: &str) -> bool {
+    id.strip_prefix(bundle_id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// Build a path under the user's home directory from path components.
@@ -1008,30 +1068,64 @@ mod tests {
         assert_eq!(separate_auv2_subtype("dlay"), "dla2");
         assert_eq!(separate_auv2_subtype("lvl2"), "lvl3");
         assert_eq!(separate_auv2_subtype("fx__"), "fx_2");
-        assert_eq!(to_separate_auv2_component_name("midi-transform"), "BeamerMidiTransformAuv2.component");
     }
 
     #[test]
-    fn test_is_package_name() {
-        for name in ["gain", "midi-transform", "webview_demo", "fx2"] {
-            assert!(is_package_name(name), "\"{}\"", name);
-        }
+    fn test_bundle_names() {
+        let names = BundleNames::new("midi-transform", Some("Beamer MIDI Transform"), Some("Beamer"), None)
+            .expect("a name and a vendor");
+        assert_eq!(names.vst3(), "Beamer MIDI Transform.vst3");
+        assert_eq!(names.app(), "Beamer MIDI Transform.app");
+        assert_eq!(names.auv2(), "Beamer MIDI Transform.component");
+        assert_eq!(names.separate_auv2(), "Beamer MIDI Transform AUv2.component");
+        assert_eq!(names.framework(), "Beamer MIDI Transform AU");
+        assert_eq!(names.binary_name, names.file_name);
+        assert_eq!(names.bundle_id, "com.beamer.midi-transform");
 
-        // None of these may end up in a path that gets removed.
-        for name in ["", ".", "..", "/", "gain/", "a/b", "../x", "gain.vst3/../../Other", "a\\b", "a b"] {
-            assert!(!is_package_name(name), "\"{}\"", name);
+        let names = BundleNames::new("gain", Some("Dry/Wet"), None, Some("org.example.mix")).expect("a name and an id");
+        assert_eq!((names.vst3().as_str(), names.bundle_id.as_str()), ("Dry-Wet.vst3", "org.example.mix"));
+
+        assert!(BundleNames::new("gain", Some("Gain"), None, None).is_err());
+    }
+
+    #[test]
+    fn test_binaries_have_a_name_the_tools_take() {
+        for name in ["Écho Gain", "Cut, Boost"] {
+            let names = BundleNames::new("my-gain", Some(name), Some("Beamer"), None).expect("a name and a vendor");
+            assert_eq!(names.vst3(), format!("{name}.vst3"));
+            assert_eq!((names.binary_name.as_str(), names.framework().as_str()), ("my-gain", "my-gain AU"));
         }
     }
 
     #[test]
-    fn test_vst3_names() {
-        assert_eq!(to_vst3_executable_name("midi-transform"), "BeamerMidiTransform");
+    fn test_an_error_in_the_config_is_not_a_missing_vendor() {
+        let dir = std::env::temp_dir().join(format!("beamer-xtask-names-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("a temporary folder");
+        fs::write(dir.join("Config.toml"), "name = \"Gain\"\nvendor = \"Beamer\"\nsubcategories = \"eq\"\n").expect("a file");
+        let error = BundleNames::detect("gain", &dir).unwrap_err();
+        fs::remove_dir_all(&dir).expect("the temporary folder is there");
+        assert!(error.contains("subcategories") && !error.contains("needs a vendor"), "{error}");
+    }
 
-        // The bundle is named after the binary inside it.
-        assert_eq!(
-            to_vst3_bundle_name("midi-transform"),
-            format!("{}.vst3", to_vst3_executable_name("midi-transform"))
-        );
+    #[test]
+    fn test_id_of_the_plugin_or_another() {
+        for own in ["com.beamer.gain", "com.beamer.gain.component", "com.beamer.gain.auv2.component"] {
+            assert!(is_id_of_plugin(own, "com.beamer.gain"), "{own}");
+        }
+        for other in ["com.beamer.gain-2", "com.beamer", "org.example.gain", ""] {
+            assert!(!is_id_of_plugin(other, "com.beamer.gain"), "{other}");
+        }
+    }
+
+    #[test]
+    fn test_bundle_names_of_an_example() {
+        let gain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/gain");
+        let names = BundleNames::detect("gain", &gain).expect("the example names its vendor");
+        assert_eq!(names, BundleNames {
+            file_name: "Beamer Gain".into(),
+            binary_name: "Beamer Gain".into(),
+            bundle_id: "com.beamer.gain".into(),
+        });
     }
 
     #[test]

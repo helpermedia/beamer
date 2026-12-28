@@ -31,6 +31,7 @@ subcategories = ["dynamics"]
 manufacturer_code = "Myco"
 plugin_code = "mypg"
 vendor = "My Company"
+bundle_id = "com.mycompany.my-plugin"
 url = "https://example.com"
 email = "support@example.com"
 log_level = "warn"
@@ -45,7 +46,7 @@ background_color = "#1a1a2e"
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `name` | String | Plugin name displayed in DAW |
+| `name` | String | Plugin name displayed in DAW, also the file name of its bundles |
 | `category` | String | Plugin type: `"effect"`, `"instrument"`, `"midi_effect"` or `"generator"` |
 | `manufacturer_code` | String | 4-character manufacturer code (e.g., `"Myco"`) |
 | `plugin_code` | String | 4-character plugin code (e.g., `"mypg"`) |
@@ -54,7 +55,8 @@ background_color = "#1a1a2e"
 
 | Key | Type | Description |
 |-----|------|-------------|
-| `vendor` | String | Company/developer name |
+| `vendor` | String | Company/developer name. Required without a `bundle_id` |
+| `bundle_id` | String | The bundle identifier, by which macOS and iOS know the plugin: two or more parts with a dot between them, each of ASCII letters, digits and hyphens. The formats add a part of their own (`.audiounit`, `.component`). Default: `com.<vendor>.<package>`, with the letters and digits of the vendor in lowercase ("My Company" gives `com.mycompany.my-plugin`) |
 | `url` | String | Vendor website |
 | `email` | String | Support email |
 | `subcategories` | Array | Subcategory strings for DAW browser organization (e.g., `["dynamics", "eq"]`) |
@@ -99,19 +101,19 @@ background_color = "#1a1a2e"
 - VST3 UUID is auto-derived from `manufacturer_code` and `plugin_code` unless `vst3.id` is specified
 - The 4-character codes are used for both AU FourCC identifiers and VST3 UUID derivation
 - `category` (and `midi.input` for an effect) determines the AU component type (see [AU Component Types](#au-component-types))
-- By convention the top-level keys are ordered as in the example above: first identity (`name`, `category`, `subcategories`), then codes (`manufacturer_code`, `plugin_code`), then metadata (`vendor`, `url`, `email`) and finally settings (`sample_accurate_automation`, `log_level`). The tables follow in the order of this section
+- By convention the top-level keys are ordered as in the example above: first identity (`name`, `category`, `subcategories`), then codes (`manufacturer_code`, `plugin_code`), then metadata (`vendor`, `bundle_id`, `url`, `email`) and finally settings (`sample_accurate_automation`, `log_level`). The tables follow in the order of this section
 
 #### Logging
 
 The framework reports problems through the `log` crate: entries of a saved state it had to skip, MIDI or parameter events the audio thread had to drop, a WebView that could not load. A plugin sees these (and its own `log` messages) once it sets `log_level` in `Config.toml`. The wrappers then install a logger when the plugin is loaded.
 
-On macOS and iOS the messages go to the unified system log, under the subsystem `com.beamer.<package>` and a category per format (`vst3`, `au`). A plugin's own app on iOS adds its messages under the category `app` (see [The app on iOS](BUILDING.md#the-app-on-ios) for reading the log of a simulator). This works in every host, also in the sandboxed process of an AUv3. Read them as they come with:
+On macOS and iOS the messages go to the unified system log, under the bundle identifier (`com.<vendor>.<package>` unless `bundle_id` is set) as the subsystem and a category per format (`vst3`, `au`). A plugin's own app on iOS adds its messages under the category `app` (see [The app on iOS](BUILDING.md#the-app-on-ios) for reading the log of a simulator). This works in every host, also in the sandboxed process of an AUv3. Read them as they come with:
 
 ```bash
 cargo xtask log <package>
 ```
 
-or later with `cargo xtask log <package> --last 1h` (or `/usr/bin/log show --last 1h --info --predicate 'subsystem == "com.beamer.<package>"'`, with the full path because `log` is a different command in the zsh shell), or in Console.app. Warnings and errors stay in the system log, debug messages only show up while you watch. Other platforms do not log yet. `cargo xtask log` reads the log of the Mac it runs on.
+or later with `cargo xtask log <package> --last 1h` (or `/usr/bin/log show --last 1h --info --predicate 'subsystem == "com.mycompany.my-plugin"'`, with the full path because `log` is a different command in the zsh shell), or in Console.app. Warnings and errors stay in the system log, debug messages only show up while you watch. Other platforms do not log yet. `cargo xtask log` reads the log of the Mac it runs on.
 
 Every plugin binary has its own logger, so a plugin cannot get in the way of the host or of other plugins. A plugin that installs a logger of its own does not set `log_level`. Nothing logs on the audio thread: the wrappers note dropped events there and log them later on a host thread. A plugin's `process()` should not log either. The one exception is the report of the [allocation check](#allocation-check) in debug builds.
 
@@ -1299,7 +1301,7 @@ Allocating or freeing memory in `process()` can take a lock or wait for the syst
 
 ```toml
 [dependencies]
-beamer = { version = "0.2", features = ["allocation-check"] }
+beamer = { path = "../beamer/crates/beamer", features = ["allocation-check"] }
 ```
 
 `#[beamer::export]` then installs a global allocator that counts the allocations and frees made while the plugin processes. A call that made any is logged with the stack of its first one, each place once. The report goes to the plugin's log (see [Logging](#logging)), at level `error`; with the check on, the logger is installed also without `log_level`. Release builds are not changed. The examples have the feature on.
