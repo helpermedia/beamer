@@ -1,13 +1,13 @@
 //! Hash functions for stable ID generation.
 //!
 //! This module provides hash functions used throughout the Beamer framework
-//! for generating stable parameter IDs from string identifiers.
+//! for generating stable parameter and group IDs from string identifiers.
 
 /// Compute FNV-1a 32-bit hash of a string.
 ///
 /// This is a simple, fast hash function that produces consistent results
-/// across platforms and compiler versions. It is used to generate VST3
-/// parameter IDs from string identifiers.
+/// across platforms and compiler versions. Parameter and group ids use it
+/// through [`fnv1a_31`].
 ///
 /// # Properties
 ///
@@ -31,24 +31,11 @@
 /// use beamer_utils::fnv1a_32;
 ///
 /// // Runtime usage
-/// let id = fnv1a_32("gain");
+/// let hash = fnv1a_32("gain");
 ///
 /// // Compile-time usage
-/// const GAIN_ID: u32 = fnv1a_32("gain");
+/// const GAIN_HASH: u32 = fnv1a_32("gain");
 /// ```
-///
-/// # Collision Handling
-///
-/// Two different strings can have the same hash. `#[beamer::model]`
-/// and `#[beamer::group]` report that at compile time for the
-/// parameter ids of one struct. The format wrappers check the ids of the
-/// whole model when a plugin instance is created.
-///
-/// # VST3 Integration
-///
-/// VST3 parameter IDs are `uint32` values. This function maps the path of a
-/// parameter (like `"cutoff"` or `"filter/resonance"`) to the numeric ID
-/// that VST3 expects.
 #[inline]
 pub const fn fnv1a_32(s: &str) -> u32 {
     const FNV_OFFSET: u32 = 2166136261;
@@ -65,14 +52,23 @@ pub const fn fnv1a_32(s: &str) -> u32 {
     hash
 }
 
-/// FNV-1a 32-bit hash of `s`, kept to 31 bits so that it fits a positive
-/// `i32`.
+/// FNV-1a 32-bit hash of `s`, kept to 31 bits: the numeric id of the
+/// parameter or the parameter group at the path `s`, such as `"cutoff"` or
+/// `"filter/resonance"`.
 ///
-/// Parameter group ids use it. They are `i32` values, of which 0 is the
-/// root group and -1 means "no group".
+/// VST3 leaves the ids of a plugin's parameters 31 bits: the ones from
+/// 0x80000000 on are the host's. Group ids are `i32` values, of which 0 is
+/// the root group and -1 means "no group".
+///
+/// # Collision Handling
+///
+/// Two different strings can have the same hash. `#[beamer::model]`
+/// and `#[beamer::group]` report that at compile time for the ids of one
+/// struct. The format wrappers check the ids of the whole model when a
+/// plugin instance is created.
 #[inline]
-pub const fn fnv1a_31(s: &str) -> i32 {
-    (fnv1a_32(s) & 0x7FFF_FFFF) as i32
+pub const fn fnv1a_31(s: &str) -> u32 {
+    fnv1a_32(s) & 0x7FFF_FFFF
 }
 
 #[cfg(test)]
@@ -116,7 +112,8 @@ mod tests {
 
     #[test]
     fn test_fnv1a_31_drops_the_top_bit() {
-        // Hosts know groups by these values, so they must never change.
+        // Hosts know parameters and groups by these values, so they must
+        // never change.
         // The 32-bit hashes of "Filter" and "envelope" have the top bit set.
         assert_eq!(fnv1a_32("Filter"), 0xf4a9c097);
         assert_eq!(fnv1a_31("Filter"), 0x74a9c097);

@@ -156,7 +156,7 @@ fn check_no_group_id_collisions(ir: &ModelIR) -> syn::Result<()> {
         }
     }
 
-    let mut seen: HashMap<i32, &str> = HashMap::new();
+    let mut seen: HashMap<u32, &str> = HashMap::new();
     for (path, label, span) in &groups {
         let id = beamer_utils::fnv1a_31(path);
         if id == 0 {

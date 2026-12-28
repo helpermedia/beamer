@@ -91,6 +91,40 @@ impl MidiController {
         }
     }
 
+    /// The value a host shows for `value` (0.0 to 1.0): 0 to 127 as in
+    /// MIDI 1.0, for the pitch bend -8192 to 8191 with 0 in the middle.
+    pub(crate) fn plain_value(self, value: f64) -> f64 {
+        if self.number == controller::PITCH_BEND {
+            let bend = value * 2.0 - 1.0;
+            bend * if bend < 0.0 { 8192.0 } else { 8191.0 }
+        } else {
+            value * 127.0
+        }
+    }
+
+    /// The value from 0.0 to 1.0 for one that a host shows.
+    pub(crate) fn normalized_value(self, plain: f64) -> f64 {
+        let value = if self.number == controller::PITCH_BEND {
+            (plain / if plain < 0.0 { 8192.0 } else { 8191.0 } + 1.0) / 2.0
+        } else {
+            plain / 127.0
+        };
+        value.clamp(0.0, 1.0)
+    }
+
+    /// The text a host shows for `value`: its plain value, rounded.
+    pub(crate) fn text(self, value: f64) -> String {
+        // A whole number has no "-0".
+        format!("{}", self.plain_value(value).round() as i32)
+    }
+
+    /// The value from 0.0 to 1.0 for a plain value in a text, `None` when it
+    /// is no number.
+    pub(crate) fn value_from_text(self, text: &str) -> Option<f64> {
+        let plain = text.trim().parse::<f64>().ok().filter(|plain| plain.is_finite())?;
+        Some(self.normalized_value(plain))
+    }
+
     /// The MIDI event for a change of the parameter to `value` (0.0 to 1.0).
     pub(crate) fn event(self, sample_offset: u32, value: f64) -> MidiEvent<'static> {
         match self.number {
@@ -164,6 +198,30 @@ mod tests {
         assert!(matches!(pedal.event, MidiEventKind::ControlChange(cc) if (cc.channel, cc.controller, cc.value) == (9, 4, 0.25)));
         assert!(matches!(event(128, 0.5).event, MidiEventKind::ChannelPressure(cp) if (cp.channel, cp.pressure) == (9, 0.5)));
         assert!(matches!(event(129, 1.0).event, MidiEventKind::PitchBend(bend) if (bend.channel, bend.value) == (9, 1.0)));
+    }
+
+    #[test]
+    fn test_plain_values_are_those_of_midi_1() {
+        let pedal = MidiController::from_host(9, 4).expect("a controller");
+        assert_eq!([0.0, 1.0].map(|value| pedal.plain_value(value)), [0.0, 127.0]);
+        assert_eq!([-1.0, 127.0, 200.0].map(|plain| pedal.normalized_value(plain)), [0.0, 1.0, 1.0]);
+        let bend = MidiController::from_host(9, 129).expect("a controller");
+        assert_eq!([0.0, 0.5, 1.0].map(|value| bend.plain_value(value)), [-8192.0, 0.0, 8191.0]);
+        assert_eq!([-8192.0, 0.0, 8191.0].map(|plain| bend.normalized_value(plain)), [0.0, 0.5, 1.0]);
+    }
+
+    #[test]
+    fn test_a_text_gives_the_value_it_shows() {
+        let bend = MidiController::from_host(9, 129).expect("a controller");
+        for plain in -8192..=8191 {
+            let text = plain.to_string();
+            let value = bend.value_from_text(&text).expect("a number");
+            assert_eq!(bend.text(value), text);
+        }
+        assert_eq!(bend.text(0.499_99), "0");
+        for text in ["", "up", "nan", "inf"] {
+            assert_eq!(bend.value_from_text(text), None, "{text}");
+        }
     }
 
     #[test]

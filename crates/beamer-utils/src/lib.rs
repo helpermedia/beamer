@@ -10,8 +10,9 @@
 //!
 //! # Contents
 //!
-//! - [`fnv1a_32`] - FNV-1a hash function for parameter ID generation
-//! - [`fnv1a_31`] - the same hash in 31 bits, for parameter group IDs
+//! - [`fnv1a_32`] - FNV-1a hash function
+//! - [`fnv1a_31`] - the same hash in 31 bits, for the IDs of parameters
+//!   and parameter groups
 //! - [`web_ui`] - Where the web UI of a plugin comes from, for the export
 //!   macro and the bundler
 //! - [`color`] - The colors a `Config.toml` names, for the export macro

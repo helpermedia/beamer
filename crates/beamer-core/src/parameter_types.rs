@@ -192,11 +192,11 @@ pub fn parameter_path(prefix: &str, id: &'static str) -> Cow<'static, str> {
 /// Check that no two parameters share the id that hosts see. The same
 /// goes for groups.
 ///
-/// That id is a 32-bit hash of the parameter's path, so two different
+/// That id is a 31-bit hash of the parameter's path, so two different
 /// paths can hash to the same value. It is unlikely. When it happens a
 /// host would treat the two parameters as one. The same error shows when
 /// ids were never set, for example by a hand-written `Default` that does
-/// not call [`Parameters::assign_ids`]. A group's id is a 31-bit hash of
+/// not call [`Parameters::assign_ids`]. A group's id is the same hash of
 /// its path (see [`group_id`](crate::parameter_groups::group_id)). It
 /// must be above 0, the root group's id. Every parameter must be in the
 /// root or in one of the listed groups.
@@ -935,9 +935,10 @@ impl FloatParameter {
 
     /// Set the parameter ID.
     ///
-    /// For parameters that are set up by hand: any u32 that is unique in
-    /// the plugin. `#[beamer::model]` and `#[beamer::group]` set the id themselves, through
-    /// [`set_path`](Self::set_path).
+    /// For parameters that are set up by hand: an id up to 0x7FFFFFFF that is
+    /// unique in the plugin. VST3 reserves the higher ones for the host.
+    /// `#[beamer::model]` and `#[beamer::group]` set the id themselves,
+    /// through [`set_path`](Self::set_path).
     ///
     /// # Example
     ///
@@ -1601,9 +1602,10 @@ impl IntParameter {
 
     /// Set the parameter ID.
     ///
-    /// For parameters that are set up by hand: any u32 that is unique in
-    /// the plugin. `#[beamer::model]` and `#[beamer::group]` set the id themselves, through
-    /// [`set_path`](Self::set_path).
+    /// For parameters that are set up by hand: an id up to 0x7FFFFFFF that is
+    /// unique in the plugin. VST3 reserves the higher ones for the host.
+    /// `#[beamer::model]` and `#[beamer::group]` set the id themselves,
+    /// through [`set_path`](Self::set_path).
     pub fn with_id(mut self, id: ParameterId) -> Self {
         self.info.id = id;
         self
@@ -1935,9 +1937,10 @@ impl BoolParameter {
 
     /// Set the parameter ID.
     ///
-    /// For parameters that are set up by hand: any u32 that is unique in
-    /// the plugin. `#[beamer::model]` and `#[beamer::group]` set the id themselves, through
-    /// [`set_path`](Self::set_path).
+    /// For parameters that are set up by hand: an id up to 0x7FFFFFFF that is
+    /// unique in the plugin. VST3 reserves the higher ones for the host.
+    /// `#[beamer::model]` and `#[beamer::group]` set the id themselves,
+    /// through [`set_path`](Self::set_path).
     pub fn with_id(mut self, id: ParameterId) -> Self {
         self.info.id = id;
         self
@@ -2273,9 +2276,10 @@ impl<E: EnumParameterValue> EnumParameter<E> {
 
     /// Set the parameter ID.
     ///
-    /// For parameters that are set up by hand: any u32 that is unique in
-    /// the plugin. `#[beamer::model]` and `#[beamer::group]` set the id themselves, through
-    /// [`set_path`](Self::set_path).
+    /// For parameters that are set up by hand: an id up to 0x7FFFFFFF that is
+    /// unique in the plugin. VST3 reserves the higher ones for the host.
+    /// `#[beamer::model]` and `#[beamer::group]` set the id themselves,
+    /// through [`set_path`](Self::set_path).
     pub fn with_id(mut self, id: ParameterId) -> Self {
         self.info.id = id;
         self

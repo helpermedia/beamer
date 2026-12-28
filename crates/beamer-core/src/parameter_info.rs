@@ -7,10 +7,8 @@
 
 use std::borrow::Cow;
 
-use beamer_utils::fnv1a_32;
-
 use crate::parameter_groups::{GroupId, ROOT_GROUP_ID};
-use crate::types::{ParameterId, ParameterValue};
+use crate::types::{fnv1a_hash, ParameterId, ParameterValue};
 
 /// AudioUnitParameterUnit values for parameter type hints.
 ///
@@ -184,10 +182,11 @@ impl ParameterInfo {
 
     /// Set both ids from the path of the parameter in its model.
     ///
-    /// The path becomes the string id; its FNV-1a hash becomes the id that
-    /// hosts see. `#[beamer::model]` and `#[beamer::group]` call this for every parameter.
+    /// The path becomes the string id; its hash (see [`fnv1a_hash`]) becomes
+    /// the id that hosts see. `#[beamer::model]` and `#[beamer::group]` call
+    /// this for every parameter.
     pub fn set_path(&mut self, path: Cow<'static, str>) {
-        self.id = fnv1a_32(&path);
+        self.id = fnv1a_hash(&path);
         self.string_id = path;
     }
 

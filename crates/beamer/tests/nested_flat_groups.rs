@@ -176,7 +176,7 @@ fn test_vst3_flat_group_is_a_unit_inside_its_nested_group() {
             .collect()
     };
     let expected = [
-        (kRootUnitId, kNoParentUnitId, ""),
+        (kRootUnitId, kNoParentUnitId, "Root"),
         (1, kRootUnitId, "Osc 1"),
         (2, 1, "Tuning"),
         (3, 1, "Envelope"),

@@ -105,12 +105,13 @@ pub type ParameterId = u32;
 
 /// The id that hosts see for the parameter at `path`: the FNV-1a hash of
 /// the path (`"gain"`, or `"filter/cutoff"` for a parameter in the nested
-/// field `filter`).
+/// field `filter`), kept to 31 bits. VST3 reserves the ids above that for
+/// the host.
 ///
 /// This is the hash that `#[beamer::model]` and `#[beamer::group]` use.
 /// A parameter of a model also tells its id: `model.filter.cutoff.id()`.
 pub const fn fnv1a_hash(path: &str) -> ParameterId {
-    beamer_utils::fnv1a_32(path)
+    beamer_utils::fnv1a_31(path)
 }
 
 /// Parameter value (normalized 0.0 to 1.0).

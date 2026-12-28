@@ -230,7 +230,7 @@ pub struct GainModel {
 - `WebViewDispatch` trait implementation, `#[beamer::model]` only: passes the web UI's `invoke()` calls and events to the model's `WebViewHandler` when it has one (see [WEBVIEW.md](WEBVIEW.md#answering-the-web-ui))
 - `ParameterGroups` trait implementation (parameter groups)
 - `Default` implementation (`State` fields and fields without an attribute get their own default)
-- The ids of every parameter: its path as text and the FNV-1a hash of the path as the number hosts see (see [Parameter Ids](#parameter-ids))
+- The ids of every parameter: its path as text and the hash of the path as the number hosts see (see [Parameter Ids](#parameter-ids))
 - Compile-time detection of duplicate ids in a struct
 
 The generated `Default` takes every parameter from its attribute, so each one needs what its type needs:
@@ -383,7 +383,7 @@ Every parameter type has builder methods for customization. Chain these after co
 
 | Method | Description |
 |--------|-------------|
-| `.with_id(id)` | Set parameter ID (the macro sets it from the path) |
+| `.with_id(id)` | Set parameter ID, up to `0x7FFFFFFF` (the macro sets it from the path) |
 | `.with_string_id(id)` | Set the string ID (the macro sets it from the path) |
 | `.with_short_name(name)` | Short name for constrained UIs |
 | `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`; the macro sets it from the `group` attribute and the path) |
@@ -399,7 +399,7 @@ Every parameter type has builder methods for customization. Chain these after co
 
 | Method | Description |
 |--------|-------------|
-| `.with_id(id)` | Set parameter ID (the macro sets it from the path) |
+| `.with_id(id)` | Set parameter ID, up to `0x7FFFFFFF` (the macro sets it from the path) |
 | `.with_string_id(id)` | Set the string ID (the macro sets it from the path) |
 | `.with_short_name(name)` | Short name for constrained UIs |
 | `.with_group(group_id)` | Assign to parameter group (its id is `group_id(path)`; the macro sets it from the `group` attribute and the path) |
@@ -666,7 +666,7 @@ The path is used in every place that names a parameter:
 
 | Where | What is used |
 |-------|--------------|
-| Host (automation, parameter list) | The FNV-1a hash of the path, a `u32`. Read it with `model.filter.cutoff.id()`. |
+| Host (automation, parameter list) | The FNV-1a hash of the path kept to 31 bits (VST3 reserves higher ids for the host), a `u32`. Read it with `model.filter.cutoff.id()`. |
 | Saved state | The path |
 | WebView | The path as `stringId` |
 
@@ -697,7 +697,7 @@ fn test_parameter_ids_are_unique() {
 
 Give one of the two parameters another id.
 
-The VST3 wrapper also refuses a parameter whose host id is one it uses for its own parameters: the MIDI controllers (`0x10000000` to `0x1000081F`) and the program change parameter (`0x20000000`). The error names the parameter.
+The VST3 wrapper also refuses a parameter whose host id is one it uses for its own parameters: the MIDI controllers (`0x10000000` to `0x1000081F`) and the program change parameter (`0x20000000`). The same goes for an id above `0x7FFFFFFF`, which only a parameter with an id of its own from `with_id` can have. The error names the parameter.
 
 #### State Serialization Format
 

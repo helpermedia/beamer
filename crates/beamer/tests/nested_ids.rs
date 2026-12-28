@@ -88,6 +88,8 @@ fn test_host_id_is_the_hash_of_the_path() {
 
     for parameter in model.iter() {
         assert_eq!(parameter.id(), fnv1a_hash(&parameter.info().string_id));
+        // VST3 reserves the ids above for the host.
+        assert!(parameter.id() <= 0x7FFF_FFFF);
     }
 
     // A parameter of the root keeps the hash of its id alone.

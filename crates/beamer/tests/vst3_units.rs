@@ -88,7 +88,7 @@ fn test_units_are_numbered_in_declaration_order() {
             .collect()
     };
     let expected = [
-        (kRootUnitId, kNoParentUnitId, ""),
+        (kRootUnitId, kNoParentUnitId, "Root"),
         (1, kRootUnitId, "Mixer"),
         (2, kRootUnitId, "Drive"),
         (3, 2, "Envelope"),

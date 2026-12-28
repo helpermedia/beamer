@@ -6,7 +6,7 @@ use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Field, Fields, LitStr};
 
-use beamer_utils::fnv1a_32;
+use beamer_utils::fnv1a_31;
 use crate::ir::{
     flat_group_const_name, FieldIR, NestedFieldIR, ParameterAttributes, ParameterDefault, ParameterFieldIR, ParameterKind, ParameterType,
     ModelIR, RangeSpec, SmoothingSpec, SmoothingStyle, StateFieldIR, WebViewFieldIR, WebViewFieldKind,
@@ -409,7 +409,7 @@ fn parse_parameter_field(field: &Field, attr: &syn::Attribute) -> syn::Result<Pa
     })?;
 
     // Compute hash
-    let hash_id = fnv1a_32(&string_id);
+    let hash_id = fnv1a_31(&string_id);
 
     Ok(ParameterFieldIR {
         field_name,

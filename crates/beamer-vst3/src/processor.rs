@@ -82,24 +82,32 @@ const EXPRESSION_TEXT_UNITS_PER_BLOCK: usize = 64 * (MAX_EXPRESSION_TEXT_SIZE + 
 // Program change parameter ID (for preset selection, distinct from the MIDI controllers)
 const PROGRAM_CHANGE_PARAMETER_ID: u32 = 0x20000000;
 
-/// Check that no parameter of the plugin has an id this wrapper uses for
-/// its own parameters: the MIDI controllers and the program change.
+/// The highest id a plugin can give a parameter. VST3 reserves the ids above
+/// for the host.
+const LAST_PLUGIN_PARAMETER_ID: u32 = 0x7FFF_FFFF;
+
+/// Check that no parameter of the plugin has an id that is taken: by this
+/// wrapper for its own parameters (the MIDI controllers and the program
+/// change) or by VST3 for the host.
 ///
 /// The id of a parameter is a hash of its path, so it can land on one of
-/// them. The wrapper would then answer for its own parameter and the
-/// plugin's would be unreachable. The error names the parameter.
+/// the wrapper's. The wrapper would then answer for its own parameter and
+/// the plugin's would be unreachable. An id for the host can only come from
+/// a parameter that is set up by hand. The error names the parameter.
 fn check_reserved_ids(parameters: &dyn beamer_core::parameter_types::Parameters) -> Result<(), String> {
     for parameter in parameters.iter() {
         let id = parameter.id();
         let reserved_for = if MidiController::from_parameter_id(id).is_some() {
-            "the MIDI controllers"
+            "the VST3 wrapper uses for the MIDI controllers"
         } else if id == PROGRAM_CHANGE_PARAMETER_ID {
-            "the program change parameter"
+            "the VST3 wrapper uses for the program change parameter"
+        } else if id > LAST_PLUGIN_PARAMETER_ID {
+            "VST3 reserves for the host"
         } else {
             continue;
         };
         return Err(format!(
-            "parameter \"{}\" has the host id 0x{:08x}, which the VST3 wrapper uses for {}; give it another id",
+            "parameter \"{}\" has the host id 0x{:08x}, which {}; give it another id",
             parameter.info().string_id,
             id,
             reserved_for
@@ -2899,8 +2907,10 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
             return kResultOk;
         }
 
-        let model = self.model();
-        let display = model.normalized_to_string(id, value_normalized);
+        let display = match self.midi_controller(id) {
+            Some((_, controller)) => controller.text(value_normalized),
+            None => self.model().normalized_to_string(id, value_normalized),
+        };
         // SAFETY: string is non-null (checked above) and host guarantees validity.
         copy_wstring(&display, unsafe { &mut *string });
         kResultOk
@@ -2937,8 +2947,11 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
                 return kInvalidArgument;
             }
 
-            let model = self.model();
-            if let Some(value) = model.string_to_normalized(id, &s) {
+            let value = match self.midi_controller(id) {
+                Some((_, controller)) => controller.value_from_text(&s),
+                None => self.model().string_to_normalized(id, &s),
+            };
+            if let Some(value) = value {
                 // SAFETY: value_normalized is non-null (checked above).
                 unsafe { *value_normalized = value };
                 return kResultOk;
@@ -2957,6 +2970,9 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
             }
             return 0.0;
         }
+        if let Some((_, controller)) = self.midi_controller(id) {
+            return controller.plain_value(value_normalized);
+        }
         self.model().normalized_to_plain(id, value_normalized)
     }
 
@@ -2969,6 +2985,9 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
                 return plain_value / step_count;
             }
             return 0.0;
+        }
+        if let Some((_, controller)) = self.midi_controller(id) {
+            return controller.normalized_value(plain_value);
         }
         self.model().plain_to_normalized(id, plain_value)
     }
@@ -3103,7 +3122,9 @@ impl<P: Model> IUnitInfoTrait for Vst3Processor<P> {
             } else {
                 kNoProgramListId
             };
-            copy_wstring(group_info.name, &mut info.name);
+            // The SDK wants a name for every unit, also for the root.
+            let name = if group_info.id == ROOT_GROUP_ID { "Root" } else { group_info.name };
+            copy_wstring(name, &mut info.name);
             kResultOk
         } else {
             kInvalidArgument
@@ -4695,6 +4716,27 @@ mod tests {
     }
 
     #[test]
+    fn test_ids_that_are_taken_are_refused() {
+        let check = |id: u32| {
+            let StateParameters { gain } = StateParameters::default();
+            check_reserved_ids(&StateParameters { gain: gain.with_id(id) })
+        };
+        for free in [0, 0x0FFF_FFFF, 0x1000_0820, LAST_PLUGIN_PARAMETER_ID] {
+            assert_eq!(check(free), Ok(()), "0x{free:08x}");
+        }
+        for (taken, reason) in [
+            (0x1000_0000, "MIDI controllers"),
+            (0x1000_081F, "MIDI controllers"),
+            (PROGRAM_CHANGE_PARAMETER_ID, "program change"),
+            (0x8000_0000, "for the host"),
+            (u32::MAX, "for the host"),
+        ] {
+            let error = check(taken).expect_err("a taken id");
+            assert!(error.contains(reason), "0x{taken:08x}: {error}");
+        }
+    }
+
+    #[test]
     fn test_controller_parameters_are_hidden_and_keep_their_value() {
         let wrapper = ready_cc_wrapper();
         // SAFETY: The wrapper is alive for the call.
@@ -4711,6 +4753,26 @@ mod tests {
                 ParameterInfo_::ParameterFlags_::kIsReadOnly | ParameterInfo_::ParameterFlags_::kIsHidden
             );
             assert!(ids.insert(info.id));
+        }
+
+        // A host can show each value and read it back.
+        for (id, value, shown) in [(controller_parameter(9, 4), 1.0, "127"), (controller_parameter(9, 129), 0.5, "0")] {
+            let mut text: String128 = [0; 128];
+            let mut read = -1.0;
+            // SAFETY: The wrapper, the text and the value are alive for the calls.
+            unsafe {
+                assert_eq!(wrapper.getParamStringByValue(id, value, &mut text), kResultOk);
+                assert_eq!(wrapper.getParamValueByString(id, text.as_mut_ptr(), &mut read), kResultOk);
+            }
+            let length = text.iter().position(|&unit| unit == 0).expect("the text ends");
+            assert_eq!(String::from_utf16_lossy(&text[..length]), shown);
+            assert_eq!(read, value);
+            let plain: f64 = shown.parse().expect("a number");
+            // SAFETY: The wrapper is alive for the calls.
+            unsafe {
+                assert_eq!(wrapper.normalizedParamToPlain(id, value), plain);
+                assert_eq!(wrapper.plainParamToNormalized(id, plain), value);
+            }
         }
 
         let (pedal, other) = (controller_parameter(9, 4), controller_parameter(0, 4));

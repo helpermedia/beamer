@@ -49,7 +49,7 @@ pub type GroupId = i32;
 ///
 /// This is the hash that `#[beamer::model]` and `#[beamer::group]` use.
 pub const fn group_id(path: &str) -> GroupId {
-    beamer_utils::fnv1a_31(path)
+    beamer_utils::fnv1a_31(path) as GroupId
 }
 
 /// Root group ID constant (parameters with no group).
