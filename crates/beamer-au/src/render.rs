@@ -711,50 +711,6 @@ fn read_packet(
     sysex_dropped
 }
 
-/// Update MidiCcState from incoming MIDI events.
-///
-/// Scans the MIDI buffer for CC, pitch bend and channel pressure events,
-/// updating the MidiCcState accordingly. This allows plugins to query current
-/// controller values via `ProcessContext::midi_cc()`.
-///
-/// # Implementation Notes
-///
-/// - CC values are normalized: 0-127 to 0.0-1.0
-/// - Pitch bend is converted: -1.0 to 1.0 (beamer format) to 0.0-1.0 (MidiCcState format)
-/// - Channel pressure is normalized: 0.0-1.0 (already normalized in beamer)
-/// - Uses atomic operations internally for thread safety (MidiCcState takes `&self`)
-fn update_midi_cc_state(
-    midi_buffer: &MidiBuffer,
-    cc_state: &beamer_core::MidiCcState,
-) {
-    use beamer_core::midi_cc_config::controller;
-    use beamer_core::ParameterStore;
-
-    for event in midi_buffer.as_slice() {
-        match &event.event {
-            MidiEventKind::ControlChange(cc) => {
-                // MidiCcState uses parameter IDs, need to call set_normalized with parameter ID
-                let parameter_id = beamer_core::MidiCcState::parameter_id(cc.controller);
-                // CC values are already normalized (0.0-1.0) in beamer format
-                cc_state.set_normalized(parameter_id, cc.value);
-            }
-            MidiEventKind::PitchBend(pb) => {
-                // Pitch bend in beamer: -1.0 to 1.0 (bipolar)
-                // MidiCcState stores as: 0.0 to 1.0 (normalized, center at 0.5)
-                let normalized = (pb.value + 1.0) / 2.0;
-                let parameter_id = beamer_core::MidiCcState::parameter_id(controller::PITCH_BEND);
-                cc_state.set_normalized(parameter_id, normalized);
-            }
-            MidiEventKind::ChannelPressure(cp) => {
-                // Channel pressure is already normalized (0.0-1.0) in beamer format
-                let parameter_id = beamer_core::MidiCcState::parameter_id(controller::AFTERTOUCH);
-                cc_state.set_normalized(parameter_id, cp.pressure);
-            }
-            _ => {}
-        }
-    }
-}
-
 // =============================================================================
 // MIDI Output
 // =============================================================================
@@ -1597,7 +1553,7 @@ impl<S: RenderSample> RenderBlock<S> {
         // It sees every CC as the host sent it, as in VST3, before the
         // translation takes the RPN and NRPN sequences.
         if let Some(cc_state) = plugin_guard.midi_cc_state() {
-            update_midi_cc_state(midi_buffer, cc_state);
+            cc_state.update(midi_buffer.as_slice());
         }
 
         // The plugin gets RPN and NRPN changes and program changes with

@@ -265,13 +265,13 @@ A bar with the plugin's name and the Beamer logo, then the display: a needle on 
 
 Each preset starts from the defaults with `reset_parameters()`, so it sounds the same whatever was loaded before.
 
-**Why MidiCcConfig?** VST3 doesn't pass pitch bend and CC messages directly to plugins. Instead, DAWs use `IMidiMapping` to convert them to parameter changes. `MidiCcConfig` tells the framework which controllers to enable - it creates hidden parameters that receive these values and converts them back to MIDI events for your plugin. No manual state management needed!
+**Why MidiCcConfig?** Pitch bend, pressure and CCs arrive as MIDI events in every format. `MidiCcConfig` names the controllers whose last value the framework also keeps, so the plugin can read it from the context at any time.
 
 **Demonstrates:**
 - `SampleRate` setup for sample-rate-dependent filter calculations
 - `IntParameter` for transpose (±2 octaves in semitones)
 - Flat parameter groups (`group = "..."`) for organizing automation lanes
-- `MidiCcConfig` for pitch bend/mod wheel via IMidiMapping (framework manages state)
+- `MidiCcConfig` for the last value of the pitch bend and the mod wheel (framework manages state)
 - Polyphonic aftertouch (PolyPressure) for per-note vibrato
 - Channel aftertouch (ChannelPressure) for global vibrato
 - Mod wheel controlling multiple parameters (vibrato + filter)

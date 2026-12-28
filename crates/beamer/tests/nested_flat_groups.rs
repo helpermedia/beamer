@@ -11,7 +11,7 @@ use beamer::core::types::ParameterId;
 use beamer::prelude::*;
 use beamer_vst3::vst3::Steinberg::kResultOk;
 use beamer_vst3::vst3::Steinberg::Vst::{
-    kNoParentUnitId, kRootUnitId, IEditControllerTrait, IUnitInfoTrait, ParameterInfo, UnitInfo,
+    kNoParentUnitId, kRootUnitId, IEditControllerTrait, IUnitInfoTrait, ParameterInfo, ParameterInfo_, UnitInfo,
 };
 use beamer_vst3::Vst3Processor;
 
@@ -195,8 +195,11 @@ fn test_vst3_flat_group_is_a_unit_inside_its_nested_group() {
             .map(|index| {
                 let mut info: ParameterInfo = std::mem::zeroed();
                 assert_eq!(processor.getParameterInfo(index, &mut info), kResultOk);
-                (text(&info.title), info.unitId)
+                info
             })
+            // The parameters for MIDI controllers are hidden.
+            .filter(|info| info.flags & ParameterInfo_::ParameterFlags_::kIsHidden == 0)
+            .map(|info| (text(&info.title), info.unitId))
             .collect()
     };
     // A flat group's parameters come together where its first one is.

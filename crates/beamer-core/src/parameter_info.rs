@@ -106,7 +106,7 @@ pub struct ParameterFlags {
     /// When true, host shows text labels from getParameterStringByValue().
     pub is_list: bool,
     /// Parameter is hidden from the DAW's parameter list.
-    /// Used for internal parameters like MIDI CC emulation.
+    /// Used for internal parameters.
     pub is_hidden: bool,
 }
 

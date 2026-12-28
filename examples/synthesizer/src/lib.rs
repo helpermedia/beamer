@@ -176,9 +176,8 @@ impl Model for SynthesizerModel {
 
     fn midi_cc_config(&self) -> Option<MidiCcConfig> {
         // Use the SYNTH_FULL preset which includes pitch bend, aftertouch,
-        // mod wheel, breath, volume, pan, expression and sustain.
-        // This solves the VST3 MIDI input problem where most DAWs don't send
-        // raw MIDI CC events - instead they use IMidiMapping (hidden parameters).
+        // mod wheel, breath, volume, pan, expression and sustain. The
+        // framework keeps their last values for `context.midi_cc()`.
         Some(MidiCcConfig::SYNTH_FULL)
     }
 }

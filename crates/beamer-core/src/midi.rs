@@ -2072,6 +2072,16 @@ impl<'a> MidiEventsMut<'a> {
         self.events.swap(a, b);
     }
 
+    /// Move the events before `mid` behind the others, both in their order.
+    ///
+    /// # Panics
+    ///
+    /// If `mid` is greater than [`len`](Self::len).
+    #[inline]
+    pub fn rotate_left(&mut self, mid: usize) {
+        self.events.rotate_left(mid);
+    }
+
     /// Split into the events before `mid` and those from `mid` on.
     ///
     /// # Panics

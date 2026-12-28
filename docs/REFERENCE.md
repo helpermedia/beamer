@@ -697,7 +697,7 @@ fn test_parameter_ids_are_unique() {
 
 Give one of the two parameters another id.
 
-The VST3 wrapper also refuses a parameter whose host id is one it uses for its own parameters: the MIDI CC parameters (`0x10000000` to `0x10000081`) and the program change parameter (`0x20000000`). The error names the parameter.
+The VST3 wrapper also refuses a parameter whose host id is one it uses for its own parameters: the MIDI controllers (`0x10000000` to `0x1000081F`) and the program change parameter (`0x20000000`). The error names the parameter.
 
 #### State Serialization Format
 
@@ -922,7 +922,7 @@ pub struct ParameterFlags {
     pub is_bypass: bool,
     // Display as dropdown list (for enums).
     pub is_list: bool,
-    // Hide from DAW parameter list (used by MIDI CC emulation).
+    // Hide from DAW parameter list (used for internal parameters).
     pub is_hidden: bool,
 }
 
@@ -970,7 +970,7 @@ pub trait Model: Saved + Default + 'static {
     /// Buses). The default accepts every combination.
     fn supports_buses(&self, buses: &ActiveBuses) -> bool { true }
 
-    /// MIDI CC configuration for CC emulation (see MIDI CC Emulation).
+    /// The controllers to read from the context (see MIDI Controllers).
     fn midi_cc_config(&self) -> Option<MidiCcConfig> { None }
 
     // MIDI mapping and learn, note expression, keyswitch and MPE methods,
@@ -1549,7 +1549,7 @@ pub struct ProcessContext<'a> {
     pub sample_rate: f64,
     pub num_samples: usize,
     pub transport: Transport,
-    // The MIDI CC state, when the plugin asks for it (see MIDI CC Emulation).
+    // The MIDI CC state, when the plugin asks for it (see MIDI Controllers).
     midi_cc_state: Option<&'a MidiCcState>,
     // The MIDI input of this call.
     midi_input: &'a [MidiEvent<'a>],
@@ -2262,9 +2262,11 @@ MpeInputDeviceSettings::lower_zone()
 MpeInputDeviceSettings::upper_zone()
 ```
 
-### MIDI CC Emulation (MidiCcConfig)
+### MIDI Controllers (MidiCcConfig)
 
-VST3 doesn't send MIDI CC, pitch bend or aftertouch directly to plugins. Most DAWs convert these to parameter changes via the `IMidiMapping` interface. `MidiCcConfig` tells the framework which controllers you want - it handles all the state management automatically. The AU wrappers fill the same state from incoming MIDI, so `context.midi_cc()` works in every format. The controllers are MIDI input, so a plugin needs `midi.input` (on by default for instruments and MIDI effects):
+A plugin with MIDI input (`midi.input`, on by default for instruments and MIDI effects) gets every controller, the pitch bend and the channel pressure as MIDI events in `process_midi()`, on the channel they were sent on. This is the same in every plugin format and needs no code.
+
+`MidiCcConfig` is for a plugin that wants to read the last value of a controller at any time instead of following the events. Name the controllers in `midi_cc_config()` and read them from `context.midi_cc()`, which holds the last value from any channel:
 
 ```rust
 use beamer::prelude::*;
@@ -2322,13 +2324,7 @@ impl Processor for SynthesizerProcessor {
 }
 ```
 
-**How it works:**
-1. Plugin returns `MidiCcConfig` from `midi_cc_config()` - pure configuration
-2. Framework creates and owns `MidiCcState` internally
-3. Framework exposes hidden parameters for each enabled controller
-4. DAW queries `IMidiMapping` and maps MIDI controllers to these parameters
-5. Framework converts parameter changes to `MidiEvent` before `process_midi()`
-6. Plugin can also read current values directly via `context.midi_cc()`
+**In VST3:** VST3 has no event for an incoming controller. A host asks the plugin for a parameter per channel and controller (through `IMidiMapping` or the newer `IMidiMapping2`). It sends the values as changes of that parameter. For a plugin with MIDI input the framework offers one for each: 130 controllers on 16 channels, so 2080 hidden parameters after the plugin's own. It turns their changes back into MIDI events. The host sends notes and controllers in separate lists, so the order of a note and a controller at the same sample is lost: the controller goes first, as a pedal is sent ahead of the note it belongs to.
 
 **Presets (const, ready to use):**
 
@@ -2347,7 +2343,7 @@ impl Processor for SynthesizerProcessor {
 | `.with_mod_wheel()` | Enable CC 1 (0.0-1.0) |
 | `.with_cc(n)` | Enable single CC (0-127). **Panics if n ≥ 128.** |
 | `.with_ccs(&[...])` | Enable multiple CCs (not const fn). **Panics if any CC ≥ 128.** |
-| `.with_all_ccs()` | Enable all 128 CCs (creates many parameters) |
+| `.with_all_ccs()` | Enable all 128 CCs |
 
 > **Note:** `with_cc()` and `with_ccs()` panic on invalid CC numbers (≥128) to catch typos like `.with_cc(130)` at runtime. In const context, this becomes a compile-time error.
 
@@ -2368,7 +2364,7 @@ fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, context:
 
 ### Manual MIDI Mapping
 
-For custom CC-to-parameter mapping (instead of receiving as MIDI events):
+For custom CC-to-parameter mapping (in a VST3 host such a CC no longer arrives as a MIDI event):
 
 **IMidiMapping**: CC to parameter:
 

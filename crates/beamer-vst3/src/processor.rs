@@ -30,7 +30,7 @@ use beamer_core::{
     ActiveBuses, AuxiliaryBuffers, Buffer, BusInfo as CoreBusInfo, BusNegotiation, BusRouting,
     BusLayout, BusType as CoreBusType, CachedBusConfig, ChannelSet, ChordInfo, ConversionBuffers,
     FrameRate as CoreFrameRate, HostChanges, HostNotifier, Layout, MidiBuffer, MidiCcState, Model,
-    MidiEvent, MidiEventKind, MidiEventsMut, NoteExpressionInt, NoteExpressionText, Preset,
+    MidiControllerAssignment, MidiEvent, MidiEventKind, MidiEventsMut, NoteExpressionInt, NoteExpressionText, Preset,
     NoteExpressionValue as CoreNoteExpressionValue, ParameterId, ParameterStore, Config, PluginSetup,
     ProcessBufferStorage, ProcessContext as CoreProcessContext, ProcessWarning,
     ProcessWarnings, Processor, Sample, ScaleInfo, Midi1Translator, note_id, scale, split_14bit_raw,
@@ -49,6 +49,7 @@ use crate::component_handler::ComponentHandler;
 use beamer_webview::{EditorNoteReceiver, EditorNotes, WebViewDispatch, WebViewEventQueue, WebViewFields};
 use crate::webview::WebViewConfig;
 use crate::factory::ComponentFactory;
+use crate::midi_controllers::{self, MidiController, MidiControllerParameters};
 use crate::speakers;
 use crate::util::{copy_wstring, len_wstring, Utf16Pool};
 
@@ -77,11 +78,11 @@ const DATA_TYPE_MIDI_SYSEX: u32 = 0;
 // more units than its UTF-8 bytes.
 const EXPRESSION_TEXT_UNITS_PER_BLOCK: usize = 64 * (MAX_EXPRESSION_TEXT_SIZE + 1);
 
-// Program change parameter ID (for preset selection, distinct from MIDI CC range)
+// Program change parameter ID (for preset selection, distinct from the MIDI controllers)
 const PROGRAM_CHANGE_PARAMETER_ID: u32 = 0x20000000;
 
 /// Check that no parameter of the plugin has an id this wrapper uses for
-/// its own parameters: the MIDI CC parameters and the program change.
+/// its own parameters: the MIDI controllers and the program change.
 ///
 /// The id of a parameter is a hash of its path, so it can land on one of
 /// them. The wrapper would then answer for its own parameter and the
@@ -89,8 +90,8 @@ const PROGRAM_CHANGE_PARAMETER_ID: u32 = 0x20000000;
 fn check_reserved_ids(parameters: &dyn beamer_core::parameter_types::Parameters) -> Result<(), String> {
     for parameter in parameters.iter() {
         let id = parameter.id();
-        let reserved_for = if MidiCcState::is_midi_cc_parameter(id) {
-            "the MIDI CC parameters"
+        let reserved_for = if MidiController::from_parameter_id(id).is_some() {
+            "the MIDI controllers"
         } else if id == PROGRAM_CHANGE_PARAMETER_ID {
             "the program change parameter"
         } else {
@@ -824,8 +825,11 @@ where
     /// `host_buses` in `setupProcessing()` and `setActive()`, which
     /// the host does not call while `process()` runs.
     process_buses: UnsafeCell<BusNegotiation>,
-    /// MIDI CC state (created from the model's midi_cc_config())
-    /// Framework owns this - plugin authors don't touch it
+    /// The hidden parameters through which a host sends MIDI controllers.
+    /// Only with MIDI input.
+    midi_controllers: Option<MidiControllerParameters>,
+    /// The last values of the controllers the model named in
+    /// `midi_cc_config()`, which the plugin reads from the context.
     midi_cc_state: Option<MidiCcState>,
     /// Current factory preset index (0-based).
     /// Used for the program change parameter exposed to the host. Set by
@@ -955,14 +959,11 @@ impl<P: Model> Vst3Processor<P> {
             Box::default()
         };
 
-        // Create MidiCcState from the model's config (framework-managed). The
-        // controllers are MIDI input, so a plugin without it has none: no
+        // The controllers are MIDI input, so a plugin without it has none: no
         // hidden parameters, no mapping and no events from them.
-        let midi_cc_state = config
-            .midi_input
-            .then(|| model.midi_cc_config())
-            .flatten()
-            .map(|cfg| MidiCcState::from_config(&cfg));
+        let midi_controllers = config.midi_input.then(MidiControllerParameters::new);
+        let midi_cc_config = if config.midi_input { model.midi_cc_config() } else { None };
+        let midi_cc_state = midi_cc_config.map(|config| MidiCcState::from_config(&config));
 
         // The plugin's queue of events for the web UI. Claiming it marks it
         // as delivered by this instance; without an editor its events are
@@ -1017,6 +1018,7 @@ impl<P: Model> Vst3Processor<P> {
             buffer_storage_f64: UnsafeCell::new(ProcessBufferStorage::new()),
             host_buses: Mutex::new(buses),
             process_buses: UnsafeCell::new(buses.negotiation),
+            midi_controllers,
             midi_cc_state,
             // Default to first preset.
             current_preset_index: AtomicU32::new(0),
@@ -1432,6 +1434,79 @@ impl<P: Model> Vst3Processor<P> {
     #[inline]
     fn model(&self) -> &P {
         &self.model
+    }
+
+    /// The parameter a host sends a MIDI controller to: the one the model
+    /// maps it to, else the hidden parameter through which it arrives as MIDI.
+    /// Both mapping interfaces answer with it.
+    fn assigned_parameter(&self, bus_index: i32, channel: i16, number: i16) -> Option<u32> {
+        let model = self.model();
+        if let Ok(number) = u8::try_from(number) {
+            let assigned = model.midi1_assignments().iter().find(|assigned| {
+                assigned.controller == number
+                    && assigned.assignment.bus_index == bus_index
+                    && i16::from(assigned.assignment.channel) == channel
+            });
+            let mapped = assigned
+                .map(|assigned| assigned.assignment.parameter_id)
+                .or_else(|| model.midi_cc_to_parameter(bus_index, channel, number));
+            if mapped.is_some() {
+                return mapped;
+            }
+        }
+
+        // There is one event input bus, with MIDI input.
+        self.midi_controllers.as_ref().filter(|_| bus_index == 0)?;
+        MidiController::from_host(channel, number).map(MidiController::parameter_id)
+    }
+
+    /// The assignments of all controllers, for a host that asks for the whole
+    /// list.
+    fn controller_assignments(&self) -> Vec<Midi1ControllerParamIDAssignment> {
+        let assignment = |bus_index: i32, channel: u8, number: u8, parameter_id: u32| Midi1ControllerParamIDAssignment {
+            pId: parameter_id,
+            busIndex: bus_index,
+            channel,
+            controller: i16::from(number),
+        };
+        // The model's list as it is: it can name a controller twice.
+        let named = self.model().midi1_assignments();
+        let is_named = |channel: u8, number: u8| {
+            named.iter().any(|named| {
+                named.assignment.bus_index == 0 && named.assignment.channel == channel && named.controller == number
+            })
+        };
+        let others = (0..midi_controllers::PARAMETER_COUNT)
+            .filter_map(MidiController::from_index)
+            .map(|controller| (controller.channel(), controller.number()))
+            .filter(|&(channel, number)| !is_named(channel, number))
+            .filter_map(|(channel, number)| {
+                let parameter_id = self.assigned_parameter(0, i16::from(channel), i16::from(number))?;
+                Some(assignment(0, channel, number, parameter_id))
+            });
+        named
+            .iter()
+            .map(|named| {
+                let MidiControllerAssignment { parameter_id, bus_index, channel } = named.assignment;
+                assignment(bus_index, channel, named.controller, parameter_id)
+            })
+            .chain(others)
+            .collect()
+    }
+
+    /// The number of hidden parameters for MIDI controllers.
+    fn controller_parameter_count(&self) -> usize {
+        if self.midi_controllers.is_some() {
+            midi_controllers::PARAMETER_COUNT
+        } else {
+            0
+        }
+    }
+
+    /// The controller a parameter carries, with the values of all of them.
+    /// `None` for any other parameter.
+    fn midi_controller(&self, id: u32) -> Option<(&MidiControllerParameters, MidiController)> {
+        self.midi_controllers.as_ref().zip(MidiController::from_parameter_id(id))
     }
 
     /// The unit of the group `group_id`: its position in the plugin's list
@@ -2401,6 +2476,10 @@ impl<P: Model> IAudioProcessorTrait for Vst3Processor<P> {
             midi_input.clear();
         }
 
+        // Where the events from the host's list start and end in the buffer,
+        // to put the controllers of this call before them.
+        let mut list_range = [midi_input.len(); 2];
+
         // A plugin without MIDI input gets no events, also from a host that
         // sends them without an event bus.
         // SAFETY: inputEvents may be null; ComRef::from_raw handles this.
@@ -2428,10 +2507,10 @@ impl<P: Model> IAudioProcessorTrait for Vst3Processor<P> {
                     // SAFETY: event is valid Event populated by getEvent.
                     if let Some(midi_event) = unsafe { convert_vst3_to_midi(&event) } {
                         #[cfg(not(feature = "diagnostics"))]
-                        push_midi_input(midi_input, midi_event, num_samples == 0);
+                        push_midi_input(midi_input, midi_event, num_samples == 0, &mut list_range[..1]);
                         // A SysEx message that did not fit is counted.
                         #[cfg(feature = "diagnostics")]
-                        if !push_midi_input(midi_input, midi_event, num_samples == 0)
+                        if !push_midi_input(midi_input, midi_event, num_samples == 0, &mut list_range[..1])
                             && matches!(midi_event.event, MidiEventKind::SysEx(_))
                         {
                             self.diagnostics.state().note_sysex_dropped(1);
@@ -2441,49 +2520,49 @@ impl<P: Model> IAudioProcessorTrait for Vst3Processor<P> {
             }
         }
 
-        // 2.5. Convert MIDI CC parameter changes to MIDI events
-        // This handles the VST3 IMidiMapping flow where DAWs send CC/pitch bend
-        // as parameter changes instead of raw MIDI events.
-        // Uses framework-owned MidiCcState.
+        list_range[1] = midi_input.len();
+
+        // The controllers, which the host sends as changes of the hidden
+        // parameters it got from `getMidiControllerAssignment()`.
         // SAFETY: inputParameterChanges may be null; ComRef::from_raw handles this.
-        if let Some(parameter_changes) = unsafe { ComRef::from_raw(process_data.inputParameterChanges) } {
-            if let Some(cc_state) = self.midi_cc_state.as_ref() {
-                // SAFETY: parameter_changes is valid ComRef.
-                let parameter_count = unsafe { parameter_changes.getParameterCount() };
+        let parameter_changes = unsafe { ComRef::from_raw(process_data.inputParameterChanges) };
+        if let Some(parameter_changes) = parameter_changes.filter(|_| self.midi_controllers.is_some()) {
+            // SAFETY: parameter_changes is valid ComRef.
+            let parameter_count = unsafe { parameter_changes.getParameterCount() };
 
-                for i in 0..parameter_count {
-                    // SAFETY: getParameterData may return null; ComRef::from_raw handles this.
-                    if let Some(queue) = unsafe { ComRef::from_raw(parameter_changes.getParameterData(i)) } {
-                        // SAFETY: queue is valid ComRef.
-                        let parameter_id = unsafe { queue.getParameterId() };
+            for i in 0..parameter_count {
+                // SAFETY: getParameterData may return null; ComRef::from_raw handles this.
+                let Some(queue) = (unsafe { ComRef::from_raw(parameter_changes.getParameterData(i)) }) else {
+                    continue;
+                };
+                // SAFETY: queue is valid ComRef.
+                let Some(controller) = MidiController::from_parameter_id(unsafe { queue.getParameterId() }) else {
+                    continue;
+                };
+                // SAFETY: queue is valid ComRef.
+                let point_count = unsafe { queue.getPointCount() };
 
-                        // Check if this is a MIDI CC parameter
-                        if let Some(controller) = MidiCcState::parameter_id_to_controller(parameter_id) {
-                            if cc_state.has_controller(controller) {
-                                // SAFETY: queue is valid ComRef.
-                                let point_count = unsafe { queue.getPointCount() };
+                // Every point, at its own offset.
+                for j in 0..point_count {
+                    let mut sample_offset: i32 = 0;
+                    let mut value: f64 = 0.0;
 
-                                // Process all points for sample-accurate timing
-                                for j in 0..point_count {
-                                    let mut sample_offset: i32 = 0;
-                                    let mut value: f64 = 0.0;
-
-                                    // SAFETY: queue is valid, sample_offset and value are valid pointers.
-                                    if unsafe { queue.getPoint(j, &mut sample_offset, &mut value) } == kResultOk {
-                                        let midi_event = convert_cc_parameter_to_midi(
-                                            controller,
-                                            value,
-                                            sample_offset as u32,
-                                        );
-                                        push_midi_input(midi_input, midi_event, num_samples == 0);
-                                    }
-                                }
-                            }
-                        }
+                    // SAFETY: queue is valid, sample_offset and value are valid pointers.
+                    if unsafe { queue.getPoint(j, &mut sample_offset, &mut value) } == kResultOk {
+                        let midi_event = controller.event(sample_offset.max(0) as u32, value);
+                        push_midi_input(midi_input, midi_event, num_samples == 0, &mut list_range);
                     }
                 }
             }
         }
+
+        // The host splits its MIDI into two lists, which loses the order of a
+        // controller and a note at one offset. The controllers go first: a
+        // pedal or a position is sent ahead of the note it belongs to. They
+        // are added last all the same, so that a full buffer drops
+        // controllers and no note-offs.
+        let [list_start, list_end] = list_range;
+        midi_input.events_mut().split_at(list_start).1.rotate_left(list_end - list_start);
 
         // Check for MIDI input buffer overflow (once per block)
         if midi_input.has_overflowed() {
@@ -2537,10 +2616,14 @@ impl<P: Model> IAudioProcessorTrait for Vst3Processor<P> {
         // SAFETY: VST3 guarantees single-threaded access during process(). No aliasing.
         let sample_rate = unsafe { *self.sample_rate.get() };
 
-        // The sub-blocks take the MIDI in order of its offsets. The
-        // controller changes that came as parameter changes follow the
-        // host's events in the buffer.
+        // The sub-blocks take the MIDI in order of its offsets.
         midi_input.events_mut().sort_by_offset();
+        // The values the plugin reads from the context. They see every
+        // controller as the host sent it, as in an Audio Unit, before the
+        // translation takes the RPN and NRPN sequences.
+        if let Some(cc_state) = self.midi_cc_state.as_ref() {
+            cc_state.update(midi_input.as_slice());
+        }
         // The plugin gets RPN and NRPN changes and program changes with
         // their bank, as in an Audio Unit. Controller changes that came as
         // parameter changes are in the order of their queues at one offset:
@@ -2689,15 +2772,10 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
 
     unsafe fn getParameterCount(&self) -> i32 {
         let user_parameters = ParameterStore::count(self.model());
-        // MIDI CC state is framework-owned, always available
-        let cc_parameters = self
-            .midi_cc_state
-            .as_ref()
-            .map(|s| s.enabled_count())
-            .unwrap_or(0);
+        let controller_parameters = self.controller_parameter_count();
         // Add program change parameter if we have factory presets
         let preset_parameter = if !P::PRESETS.is_empty() { 1 } else { 0 };
-        (user_parameters + cc_parameters + preset_parameter) as i32
+        (user_parameters + controller_parameters + preset_parameter) as i32
     }
 
     unsafe fn getParameterInfo(&self, parameter_index: i32, info: *mut ParameterInfo) -> tresult {
@@ -2732,7 +2810,7 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
                     if parameter_info.flags.is_list {
                         flags |= ParameterInfo_::ParameterFlags_::kIsList;
                     }
-                    // Hidden parameters (MIDI CC emulation)
+                    // Hidden parameters.
                     if parameter_info.flags.is_hidden {
                         flags |= ParameterInfo_::ParameterFlags_::kIsHidden;
                     }
@@ -2743,38 +2821,33 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
             return kInvalidArgument;
         }
 
-        // Hidden MIDI CC parameters (framework-owned state)
-        let cc_parameter_count = self
-            .midi_cc_state
-            .as_ref()
-            .map(|s| s.enabled_count())
-            .unwrap_or(0);
-
-        if let Some(cc_state) = self.midi_cc_state.as_ref() {
-            let cc_index = (parameter_index as usize) - user_parameter_count;
-            if cc_index < cc_parameter_count {
-                if let Some(parameter_info) = cc_state.info(cc_index) {
-                    // SAFETY: info is non-null (checked above) and host guarantees validity.
-                    let info = unsafe { &mut *info };
-                    info.id = parameter_info.id;
-                    copy_wstring(parameter_info.name, &mut info.title);
-                    copy_wstring(parameter_info.short_name, &mut info.shortTitle);
-                    copy_wstring(parameter_info.units, &mut info.units);
-                    info.stepCount = parameter_info.step_count;
-                    info.defaultNormalizedValue = parameter_info.default_normalized;
-                    info.unitId = self.unit_id(parameter_info.group_id);
-                    // Hidden + automatable
-                    info.flags = ParameterInfo_::ParameterFlags_::kCanAutomate
-                        | ParameterInfo_::ParameterFlags_::kIsHidden;
-                    return kResultOk;
-                }
-            }
+        // Hidden parameters for the MIDI controllers.
+        let controller_parameter_count = self.controller_parameter_count();
+        let controller_index = (parameter_index as usize) - user_parameter_count;
+        if controller_index < controller_parameter_count {
+            let Some(controller) = MidiController::from_index(controller_index) else {
+                return kInvalidArgument;
+            };
+            // SAFETY: info is non-null (checked above) and host guarantees validity.
+            let info = unsafe { &mut *info };
+            let name = controller.name();
+            info.id = controller.parameter_id();
+            copy_wstring(&name, &mut info.title);
+            copy_wstring(&name, &mut info.shortTitle);
+            copy_wstring("", &mut info.units);
+            info.stepCount = 0;
+            info.defaultNormalizedValue = controller.default_value();
+            info.unitId = kRootUnitId;
+            // A hidden parameter is read-only and not automatable, says the
+            // SDK. The host still sends it the controller.
+            info.flags = ParameterInfo_::ParameterFlags_::kIsReadOnly | ParameterInfo_::ParameterFlags_::kIsHidden;
+            return kResultOk;
         }
 
         // Program change parameter for factory presets (after all other parameters)
         let preset_count = P::PRESETS.len();
         if preset_count > 0 {
-            let preset_parameter_index = user_parameter_count + cc_parameter_count;
+            let preset_parameter_index = user_parameter_count + controller_parameter_count;
             if parameter_index as usize == preset_parameter_index {
                 // SAFETY: info is non-null (checked above) and host guarantees validity.
                 let info = unsafe { &mut *info };
@@ -2900,11 +2973,8 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
     }
 
     unsafe fn getParamNormalized(&self, id: u32) -> f64 {
-        // Check if this is a MIDI CC parameter
-        if MidiCcState::is_midi_cc_parameter(id) {
-            if let Some(cc_state) = self.midi_cc_state.as_ref() {
-                return cc_state.get_normalized(id);
-            }
+        if let Some((parameters, controller)) = self.midi_controller(id) {
+            return parameters.value(controller);
         }
 
         // Check if this is the program change parameter
@@ -2924,12 +2994,9 @@ impl<P: Model> IEditControllerTrait for Vst3Processor<P> {
     }
 
     unsafe fn setParamNormalized(&self, id: u32, value: f64) -> tresult {
-        // Check if this is a MIDI CC parameter
-        if MidiCcState::is_midi_cc_parameter(id) {
-            if let Some(cc_state) = self.midi_cc_state.as_ref() {
-                cc_state.set_normalized(id, value);
-                return kResultOk;
-            }
+        if let Some((parameters, controller)) = self.midi_controller(id) {
+            parameters.set_value(controller, value);
+            return kResultOk;
         }
 
         // Check if this is the program change parameter (preset selection)
@@ -3161,25 +3228,10 @@ impl<P: Model> IMidiMappingTrait for Vst3Processor<P> {
             return kInvalidArgument;
         }
 
-        let controller = midi_controller_number as u8;
-
-        // 1. First check plugin's custom mappings.
-        {
-            let model = self.model();
-            if let Some(parameter_id) = model.midi_cc_to_parameter(bus_index, channel, controller) {
-                // SAFETY: id is non-null (checked above) and host guarantees validity.
-                unsafe { *id = parameter_id };
-                return kResultOk;
-            }
-        }
-
-        // 2. Check framework-owned MIDI CC state (omni channel - ignore channel parameter)
-        if let Some(cc_state) = self.midi_cc_state.as_ref() {
-            if cc_state.has_controller(controller) {
-                // SAFETY: id is non-null (checked above) and host guarantees validity.
-                unsafe { *id = MidiCcState::parameter_id(controller) };
-                return kResultOk;
-            }
+        if let Some(parameter_id) = self.assigned_parameter(bus_index, channel, midi_controller_number) {
+            // SAFETY: id is non-null (checked above) and host guarantees validity.
+            unsafe { *id = parameter_id };
+            return kResultOk;
         }
 
         kResultFalse
@@ -3215,7 +3267,7 @@ impl<P: Model> IMidiMapping2Trait for Vst3Processor<P> {
         if direction != BusDirections_::kInput {
             return 0;
         }
-        self.model().midi1_assignments().len() as u32
+        self.controller_assignments().len() as u32
     }
 
     unsafe fn getMidi1ControllerAssignments(
@@ -3227,8 +3279,7 @@ impl<P: Model> IMidiMapping2Trait for Vst3Processor<P> {
             return kInvalidArgument;
         }
 
-        let model = self.model();
-        let assignments = model.midi1_assignments();
+        let assignments = self.controller_assignments();
         // SAFETY: list is non-null (checked above) and host guarantees validity.
         let list_ref = unsafe { &*list };
 
@@ -3242,14 +3293,7 @@ impl<P: Model> IMidiMapping2Trait for Vst3Processor<P> {
 
         // SAFETY: list_ref.map is valid for list_ref.count elements per host contract.
         let map = unsafe { slice::from_raw_parts_mut(list_ref.map, assignments.len()) };
-        for (i, a) in assignments.iter().enumerate() {
-            map[i] = Midi1ControllerParamIDAssignment {
-                pId: a.assignment.parameter_id,
-                busIndex: a.assignment.bus_index,
-                channel: a.assignment.channel,
-                controller: a.controller as i16,
-            };
-        }
+        map.copy_from_slice(&assignments);
 
         kResultOk
     }
@@ -3564,31 +3608,6 @@ fn utf16_to_utf8(utf16: &[u16], utf8_buf: &mut [u8]) -> usize {
     len
 }
 
-/// Convert a MIDI CC parameter value to a MidiEvent.
-///
-/// This is used to convert parameter changes from IMidiMapping back to MIDI events.
-/// The controller number determines the event type:
-/// - 0-127: Standard MIDI CC (ControlChange)
-/// - 128: Channel Aftertouch (ChannelPressure)
-/// - 129: Pitch Bend (PitchBend)
-fn convert_cc_parameter_to_midi(controller: u8, normalized_value: f64, sample_offset: u32) -> MidiEvent<'static> {
-    match controller {
-        LEGACY_CC_PITCH_BEND => {
-            // Pitch bend: 0.0-1.0 normalized → -1.0 to 1.0
-            let bend = normalized_value * 2.0 - 1.0;
-            MidiEvent::pitch_bend(sample_offset, 0, bend)
-        }
-        LEGACY_CC_CHANNEL_PRESSURE => {
-            // Channel aftertouch: 0.0-1.0
-            MidiEvent::channel_pressure(sample_offset, 0, normalized_value)
-        }
-        cc => {
-            // Standard CC: 0.0-1.0
-            MidiEvent::control_change(sample_offset, 0, cc, normalized_value)
-        }
-    }
-}
-
 /// Add an event to the MIDI input of a process call.
 ///
 /// The events of a call without samples wait for the next call with
@@ -3597,15 +3616,21 @@ fn convert_cc_parameter_to_midi(controller: u8, normalized_value: f64, sample_of
 /// then replaces the waiting one of the same controller and moves to the
 /// end, so that only the latest value waits and the buffer does not fill up.
 ///
+/// `positions` are places in the buffer that the caller keeps. They move along
+/// when an event before them goes.
+///
 /// Returns false when the event was dropped: the buffer or its SysEx pool
 /// was full.
-fn push_midi_input(input: &mut MidiBuffer, mut event: MidiEvent<'_>, waiting: bool) -> bool {
+fn push_midi_input(input: &mut MidiBuffer, mut event: MidiEvent<'_>, waiting: bool, positions: &mut [usize]) -> bool {
     if waiting {
         event.sample_offset = 0;
         if let Some(key) = controller_key(&event) {
             let waiting_index = input.iter().position(|old| controller_key(old) == Some(key));
             if let Some(index) = waiting_index {
                 input.remove(index);
+                for position in positions.iter_mut().filter(|position| index < **position) {
+                    *position -= 1;
+                }
             }
         }
     }
@@ -3637,7 +3662,7 @@ fn controller_key(event: &MidiEvent) -> Option<(u8, u8, u8)> {
 /// The event must be one the host passed to this process call, so that the
 /// bytes of a data event stay valid while it is borrowed.
 unsafe fn convert_vst3_to_midi(event: &Event) -> Option<MidiEvent<'_>> {
-    let sample_offset = event.sampleOffset as u32;
+    let sample_offset = event.sampleOffset.max(0) as u32;
 
     match event.r#type {
         K_NOTE_ON_EVENT => {
@@ -4345,6 +4370,9 @@ mod tests {
         /// `process` calls on this thread.
         static CC_PROCESSOR_SYSEX: std::cell::RefCell<Vec<Vec<u8>>> =
             const { std::cell::RefCell::new(Vec::new()) };
+        /// The mod wheel a `CcProcessor` read from the context of each
+        /// `process` call on this thread.
+        static CC_PROCESSOR_MOD_WHEEL: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     /// A plugin that gets the mod wheel as a parameter change and sends
@@ -4386,6 +4414,10 @@ mod tests {
         ) {
             let in_context: Vec<u32> = context.midi_input().iter().map(|event| event.sample_offset).collect();
             assert_eq!(in_context, std::mem::take(&mut self.midi_offsets), "the context holds the MIDI process_midi() got");
+            // A plugin without MIDI input has none.
+            if let Some(cc) = context.midi_cc() {
+                CC_PROCESSOR_MOD_WHEEL.with(|values| values.borrow_mut().push(cc.mod_wheel()));
+            }
             for event in context.midi_input() {
                 if let MidiEventKind::SysEx(payload) = event.event {
                     CC_PROCESSOR_SYSEX.with(|payloads| payloads.borrow_mut().push(payload.to_vec()));
@@ -4406,6 +4438,250 @@ mod tests {
 
     static CC_CONFIG: Config = Config::new("Cc Test", Category::Instrument, "Test", "ccts");
 
+    /// The id of the parameter that carries a controller, channels from 0.
+    fn controller_parameter(channel: i16, number: i16) -> u32 {
+        MidiController::from_host(channel, number).expect("a controller").parameter_id()
+    }
+
+    /// A wrapper that is ready for blocks of 64 samples, with nothing
+    /// recorded yet.
+    fn ready_cc_wrapper() -> Vst3Processor<CcModel> {
+        let wrapper = Vst3Processor::<CcModel>::new(&CC_CONFIG);
+        let mut setup = ProcessSetup {
+            processMode: ProcessModes_::kRealtime as int32,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
+            maxSamplesPerBlock: 64,
+            sampleRate: 44100.0,
+        };
+        // SAFETY: The setup is valid for the call.
+        assert_eq!(unsafe { wrapper.setupProcessing(&mut setup) }, kResultOk);
+        CC_PROCESSOR_MIDI.with(|calls| calls.borrow_mut().clear());
+        CC_PROCESSOR_MOD_WHEEL.with(|values| values.borrow_mut().clear());
+        wrapper
+    }
+
+    /// Process a block with notes on channel 10 in the host's event list and
+    /// controllers in its parameter changes. A note is (offset, pitch).
+    fn process_notes_and_controllers(
+        wrapper: &Vst3Processor<CcModel>,
+        samples: int32,
+        notes: &[(u32, u8)],
+        controllers: &[(u32, Vec<(int32, f64)>)],
+    ) {
+        let notes: Vec<_> =
+            notes.iter().map(|&(offset, pitch)| MidiEvent::note_on(offset, 9, pitch, 1.0, 0, 0.0, 0)).collect();
+        process_list_and_controllers(wrapper, samples, &notes, controllers);
+    }
+
+    /// Process a block with `list` as the host's event list and controllers in
+    /// its parameter changes.
+    fn process_list_and_controllers(
+        wrapper: &Vst3Processor<CcModel>,
+        samples: int32,
+        list: &[MidiEvent<'static>],
+        controllers: &[(u32, Vec<(int32, f64)>)],
+    ) {
+        let mut buffer = MidiBuffer::new_boxed(0);
+        for event in list {
+            assert!(buffer.push(*event));
+        }
+        let events = (0..buffer.len()).flat_map(|index| converted(&buffer, index)).collect();
+        let input = vst3::ComWrapper::new(Events { events: std::cell::RefCell::new(events) });
+        let input_list = input.to_com_ptr::<IEventList>().expect("the events are an IEventList");
+        let changes = changes_with_points(controllers);
+        let none = std::ptr::null_mut();
+        process_with_events(wrapper, samples, changes.as_ptr(), none, input_list.as_ptr(), std::ptr::null_mut());
+    }
+
+    /// The notes and controllers the plugin got per call, each as (kind,
+    /// offset, channel, number).
+    fn received_events() -> Vec<Vec<(&'static str, u32, u8, u8)>> {
+        CC_PROCESSOR_MIDI.with(|calls| {
+            let calls = calls.borrow();
+            let describe = |event: &MidiEvent<'static>| match &event.event {
+                MidiEventKind::NoteOn(note) => ("note", event.sample_offset, note.channel, note.pitch),
+                MidiEventKind::ControlChange(cc) => ("cc", event.sample_offset, cc.channel, cc.controller),
+                other => panic!("unexpected event: {other:?}"),
+            };
+            calls.iter().map(|events| events.iter().map(describe).collect()).collect()
+        })
+    }
+
+    #[test]
+    fn test_controllers_arrive_on_their_channel_also_when_the_model_names_none() {
+        let wrapper = ready_cc_wrapper();
+        // The pedal of a hi-hat, which `midi_cc_config()` does not name.
+        let mut id = 0u32;
+        // SAFETY: The wrapper and the id are alive for the call.
+        assert_eq!(unsafe { wrapper.getMidiControllerAssignment(0, 9, 4, &mut id) }, kResultOk);
+        process_notes_and_controllers(&wrapper, 64, &[], &[(id, vec![(3, 0.5), (9, 0.75)])]);
+        assert_eq!(received_events(), [vec![("cc", 3, 9, 4), ("cc", 9, 9, 4)]]);
+
+        // A model without a `midi_cc_config()` gets them as well.
+        let wrapper = Vst3Processor::<MidiModel>::new(&MIDI_CONFIG);
+        // SAFETY: The wrapper and the id are alive for the call.
+        assert_eq!(unsafe { wrapper.getMidiControllerAssignment(0, 15, 129, &mut id) }, kResultOk);
+        assert_eq!(id, controller_parameter(15, 129));
+    }
+
+    #[test]
+    fn test_a_host_gets_no_mapping_for_what_is_no_controller() {
+        let wrapper = ready_cc_wrapper();
+        for (bus, channel, number) in [(1, 0, 1), (0, 16, 1), (0, -1, 1), (0, 0, 130), (0, 0, 257), (0, 0, -1)] {
+            let mut id = 0u32;
+            // SAFETY: The wrapper and the id are alive for the call.
+            let mapped = unsafe { wrapper.getMidiControllerAssignment(bus, channel, number, &mut id) };
+            assert_eq!(mapped, kResultFalse, "bus {bus}, channel {channel}, controller {number}");
+        }
+    }
+
+    #[test]
+    fn test_a_controller_goes_before_a_note_at_the_same_offset() {
+        let wrapper = ready_cc_wrapper();
+        let position = (controller_parameter(9, 16), vec![(10, 0.2), (20, 0.4)]);
+        let pedal = (controller_parameter(9, 4), vec![(10, 0.5)]);
+        process_notes_and_controllers(&wrapper, 64, &[(5, 36), (10, 38), (10, 42), (30, 46)], &[position, pedal]);
+        assert_eq!(
+            received_events(),
+            [vec![
+                ("note", 5, 9, 36),
+                ("cc", 10, 9, 16),
+                ("cc", 10, 9, 4),
+                ("note", 10, 9, 38),
+                ("note", 10, 9, 42),
+                ("cc", 20, 9, 16),
+                ("note", 30, 9, 46),
+            ]]
+        );
+    }
+
+    #[test]
+    fn test_calls_without_samples_keep_their_order() {
+        let wrapper = ready_cc_wrapper();
+        let pedal = |value| (controller_parameter(9, 4), vec![(0, value)]);
+        let position = || (controller_parameter(9, 16), vec![(0, 0.5)]);
+        // Within a call the controllers go first, between calls the earlier
+        // call does. The second pedal value replaces the first, which waits
+        // in front of the notes.
+        process_notes_and_controllers(&wrapper, 0, &[(0, 38)], &[pedal(0.1), position()]);
+        process_notes_and_controllers(&wrapper, 0, &[(0, 42)], &[pedal(0.2)]);
+        process_notes_and_controllers(&wrapper, 64, &[(0, 46)], &[]);
+        assert_eq!(
+            received_events(),
+            [vec![("cc", 0, 9, 16), ("note", 0, 9, 38), ("cc", 0, 9, 4), ("note", 0, 9, 42), ("note", 0, 9, 46)]]
+        );
+    }
+
+    #[test]
+    fn test_a_controller_in_the_list_of_events_keeps_its_place() {
+        let note = |pitch| MidiEvent::note_on(0, 9, pitch, 1.0, 0, 0.0, 0);
+        let listed = |value| MidiEvent::control_change(0, 9, 4, value);
+        let change = |number| (controller_parameter(9, number), vec![(0, 0.5)]);
+
+        // The second value replaces the first, from the call before.
+        let wrapper = ready_cc_wrapper();
+        process_list_and_controllers(&wrapper, 0, &[note(38), listed(0.25)], &[change(16)]);
+        process_list_and_controllers(&wrapper, 0, &[listed(0.5), note(42)], &[change(17)]);
+        process_list_and_controllers(&wrapper, 64, &[], &[]);
+        assert_eq!(
+            received_events(),
+            [vec![("cc", 0, 9, 16), ("note", 0, 9, 38), ("cc", 0, 9, 17), ("cc", 0, 9, 4), ("note", 0, 9, 42)]]
+        );
+
+        // A parameter change replaces the one in the list of its own call.
+        let wrapper = ready_cc_wrapper();
+        process_list_and_controllers(&wrapper, 0, &[listed(0.25), note(42)], &[change(4), change(16)]);
+        process_list_and_controllers(&wrapper, 64, &[], &[]);
+        assert_eq!(received_events(), [vec![("cc", 0, 9, 4), ("cc", 0, 9, 16), ("note", 0, 9, 42)]]);
+    }
+
+    #[test]
+    fn test_a_negative_offset_is_the_start_of_the_block() {
+        let wrapper = ready_cc_wrapper();
+        process_notes_and_controllers(&wrapper, 64, &[(0, 38)], &[(controller_parameter(9, 4), vec![(-5, 0.5)])]);
+        assert_eq!(received_events(), [vec![("cc", 0, 9, 4), ("note", 0, 9, 38)]]);
+
+        // SAFETY: zeroed Event is valid for VST3 Event union type.
+        let mut event: Event = unsafe { std::mem::zeroed() };
+        event.r#type = K_NOTE_ON_EVENT;
+        event.sampleOffset = -5;
+        event.__field0.noteOn.velocity = 1.0;
+        // SAFETY: The event is a valid note-on event.
+        let received = unsafe { convert_vst3_to_midi(&event) }.expect("a note event");
+        assert_eq!(received.sample_offset, 0);
+    }
+
+    #[test]
+    fn test_both_mapping_interfaces_give_the_same_parameters() {
+        // This model maps a controller to a parameter of its own.
+        let wrapper = Vst3Processor::<MidiModel>::new(&MIDI_CONFIG);
+        let input = BusDirections_::kInput as BusDirections;
+        // SAFETY: The wrapper is alive for the call.
+        let count = unsafe { wrapper.getNumMidi1ControllerAssignments(input) };
+        assert_eq!(count, 16 * 130);
+        let empty = Midi1ControllerParamIDAssignment { pId: 0, busIndex: 0, channel: 0, controller: 0 };
+        let mut assignments = vec![empty; count as usize];
+        let list = Midi1ControllerParamIDAssignmentList { count, map: assignments.as_mut_ptr() };
+        // SAFETY: The list has room for `count` assignments.
+        assert_eq!(unsafe { wrapper.getMidi1ControllerAssignments(input, &list) }, kResultOk);
+
+        for assignment in &assignments {
+            let mut id = 0u32;
+            let (bus, channel, number) = (assignment.busIndex, assignment.channel.into(), assignment.controller);
+            // SAFETY: The wrapper and the id are alive for the call.
+            assert_eq!(unsafe { wrapper.getMidiControllerAssignment(bus, channel, number, &mut id) }, kResultOk);
+            assert_eq!(id, assignment.pId, "channel {channel}, controller {number}");
+            let mapped = number == i16::from(MAPPED_CC);
+            assert_eq!(id == MAPPED_PARAMETER, mapped, "channel {channel}, controller {number}");
+        }
+    }
+
+    #[test]
+    fn test_a_full_buffer_drops_controllers_and_no_notes() {
+        let wrapper = ready_cc_wrapper();
+        let points = (0..beamer_core::midi::MAX_MIDI_EVENTS as int32).map(|index| (index % 64, 0.5)).collect();
+        process_notes_and_controllers(&wrapper, 64, &[(63, 38)], &[(controller_parameter(9, 4), points)]);
+        let received = received_events().concat();
+        assert_eq!(received.len(), beamer_core::midi::MAX_MIDI_EVENTS);
+        assert_eq!(received.last(), Some(&("note", 63, 9, 38)));
+    }
+
+    #[test]
+    fn test_the_context_has_the_controllers_of_the_block() {
+        let wrapper = ready_cc_wrapper();
+        // From any channel and without a call of `setParamNormalized()`.
+        process_notes_and_controllers(&wrapper, 64, &[], &[(controller_parameter(9, 1), vec![(0, 0.25), (5, 0.5)])]);
+        process_notes_and_controllers(&wrapper, 64, &[], &[]);
+        assert_eq!(CC_PROCESSOR_MOD_WHEEL.with(|values| values.borrow().clone()), [0.5, 0.5]);
+    }
+
+    #[test]
+    fn test_controller_parameters_are_hidden_and_keep_their_value() {
+        let wrapper = ready_cc_wrapper();
+        // SAFETY: The wrapper is alive for the call.
+        let count = unsafe { wrapper.getParameterCount() };
+        assert_eq!(count, 16 * 130);
+        let mut ids = std::collections::HashSet::new();
+        for index in 0..count {
+            // SAFETY: A zeroed ParameterInfo is valid and it is alive for the call.
+            let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
+            // SAFETY: The wrapper and the info are alive for the call.
+            assert_eq!(unsafe { wrapper.getParameterInfo(index, &mut info) }, kResultOk);
+            assert_eq!(
+                info.flags,
+                ParameterInfo_::ParameterFlags_::kIsReadOnly | ParameterInfo_::ParameterFlags_::kIsHidden
+            );
+            assert!(ids.insert(info.id));
+        }
+
+        let (pedal, other) = (controller_parameter(9, 4), controller_parameter(0, 4));
+        // SAFETY: The wrapper is alive for the calls.
+        unsafe {
+            assert_eq!(wrapper.setParamNormalized(pedal, 0.75), kResultOk);
+            assert_eq!((wrapper.getParamNormalized(pedal), wrapper.getParamNormalized(other)), (0.75, 0.0));
+        }
+    }
+
     #[test]
     fn test_midi_of_a_process_call_without_samples_reaches_the_next_block() {
         let wrapper = Vst3Processor::<CcModel>::new(&CC_CONFIG);
@@ -4422,7 +4698,7 @@ mod tests {
 
         // A host flushes the mod wheel while it does not process audio. No
         // process() call follows, so the plugin gets nothing yet.
-        let mod_wheel = changes_of(&[(MidiCcState::parameter_id(1), 0.5)]);
+        let mod_wheel = changes_of(&[(controller_parameter(0, 1), 0.5)]);
         process_with(&wrapper, 0, mod_wheel.as_ptr(), std::ptr::null_mut());
         assert!(calls().is_empty());
 
@@ -4698,7 +4974,13 @@ mod tests {
         static WITHOUT_INPUT: Config = Config::new("No Input", Category::Effect, "Test", "nocc");
         let wrapper = Vst3Processor::<CcModel>::new(&WITHOUT_INPUT);
 
-        // The host finds no mapping for the mod wheel.
+        // The host finds no parameters for controllers and no mapping for the
+        // mod wheel.
+        // SAFETY: The wrapper is alive for the calls.
+        unsafe {
+            assert_eq!(wrapper.getParameterCount(), 0);
+            assert_eq!(wrapper.getNumMidi1ControllerAssignments(BusDirections_::kInput as BusDirections), 0);
+        }
         let mut id = 0u32;
         // SAFETY: The wrapper and the id are alive for the call.
         let mapped = unsafe { wrapper.getMidiControllerAssignment(0, 0, 1, &mut id) };
@@ -4715,7 +4997,7 @@ mod tests {
         // SAFETY: The setup is valid for the call.
         assert_eq!(unsafe { wrapper.setupProcessing(&mut setup) }, kResultOk);
         CC_PROCESSOR_MIDI.with(|calls| calls.borrow_mut().clear());
-        let mod_wheel = changes_of(&[(MidiCcState::parameter_id(1), 0.5)]);
+        let mod_wheel = changes_of(&[(controller_parameter(0, 1), 0.5)]);
         process_with(&wrapper, 64, mod_wheel.as_ptr(), std::ptr::null_mut());
         let received = CC_PROCESSOR_MIDI.with(|calls| calls.borrow().clone());
         assert_eq!(received, [vec![]]);
@@ -4739,7 +5021,7 @@ mod tests {
         let calls = 2 * beamer_core::midi::MAX_MIDI_EVENTS;
         for index in 0..calls {
             let value = index as f64 / calls as f64;
-            let mod_wheel = changes_of(&[(MidiCcState::parameter_id(1), value)]);
+            let mod_wheel = changes_of(&[(controller_parameter(0, 1), value)]);
             process_with(&wrapper, 0, mod_wheel.as_ptr(), std::ptr::null_mut());
         }
 
@@ -4802,7 +5084,7 @@ mod tests {
         for host_event in [&event, &unframed_event] {
             // SAFETY: The event and its bytes are valid for the call.
             let received = unsafe { convert_vst3_to_midi(host_event) }.expect("a SysEx event");
-            push_midi_input(&mut input, received, false);
+            push_midi_input(&mut input, received, false, &mut []);
         }
         for received in input.as_slice() {
             assert_eq!(received.event, MidiEventKind::SysEx(&message[1..5]));
@@ -4835,7 +5117,7 @@ mod tests {
         for _ in 0..2 {
             // SAFETY: The event and its bytes are valid for the call.
             let received = unsafe { convert_vst3_to_midi(&event) }.expect("a SysEx event");
-            push_midi_input(&mut input, received, false);
+            push_midi_input(&mut input, received, false, &mut []);
         }
         assert_eq!(input.len(), 1);
         assert!(input.has_sysex_overflowed());
@@ -4927,12 +5209,12 @@ mod tests {
     #[test]
     fn test_a_waiting_controller_event_moves_behind_later_events() {
         let mut input = MidiBuffer::new_boxed(0);
-        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 1.0), true);
-        push_midi_input(&mut input, MidiEvent::note_on(0, 0, 60, 1.0, 0, 0.0, 0), true);
-        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 0.0), true);
+        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 1.0), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::note_on(0, 0, 60, 1.0, 0, 0.0, 0), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 0.0), true, &mut []);
         // Another controller and a block with samples are left alone.
-        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 1, 0.5), true);
-        push_midi_input(&mut input, MidiEvent::control_change(5, 0, 1, 0.7), false);
+        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 1, 0.5), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::control_change(5, 0, 1, 0.7), false, &mut []);
 
         let kinds: Vec<_> = input
             .as_slice()
@@ -4948,10 +5230,10 @@ mod tests {
     #[test]
     fn test_a_waiting_controller_event_keeps_the_sysex_of_others() {
         let mut input = MidiBuffer::new_boxed(64);
-        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 1.0), true);
-        push_midi_input(&mut input, MidiEvent::sysex(0, &[0x41, 0x10]), true);
-        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 0.0), true);
-        push_midi_input(&mut input, MidiEvent::sysex(0, &[0x42]), true);
+        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 1.0), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::sysex(0, &[0x41, 0x10]), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::control_change(0, 0, 64, 0.0), true, &mut []);
+        push_midi_input(&mut input, MidiEvent::sysex(0, &[0x42]), true, &mut []);
 
         assert_eq!(input.len(), 3);
         assert_eq!(input.as_slice()[0].event, MidiEventKind::SysEx(&[0x41, 0x10]));
@@ -5727,7 +6009,7 @@ mod tests {
         SPLIT_STEPS.with(|steps| steps.borrow_mut().clear());
 
         let mut queues = queues.to_vec();
-        queues.push((MidiCcState::parameter_id(1), vec![(40, 0.5)]));
+        queues.push((controller_parameter(0, 1), vec![(40, 0.5)]));
         let changes = changes_with_points(&queues);
 
         // The buffers of the main and the aux bus, each with two channels,

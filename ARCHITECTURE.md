@@ -163,7 +163,7 @@ beamer/
 │   ├── equalizer/           # 3-band parametric EQ
 │   ├── delay/               # Delay effect with tempo sync
 │   ├── tuner/               # Chromatic tuner with a pitch detector
-│   ├── synthesizer/         # Polyphonic synthesizer with MIDI CC emulation
+│   ├── synthesizer/         # Polyphonic synthesizer with MIDI controllers
 │   ├── drum-synth/          # Drum synthesizer with multi-output buses
 │   ├── midi-transform/      # MIDI effect example
 │   └── webview-demo/        # WebView editor with React

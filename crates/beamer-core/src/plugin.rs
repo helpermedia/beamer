@@ -1036,14 +1036,18 @@ pub trait Model: Saved + Default + 'static {
 
     /// Get the parameter ID mapped to a MIDI CC.
     ///
+    /// A CC that is mapped to a parameter does not arrive as MIDI in a VST3
+    /// host. All others do.
+    ///
     /// Override this to enable DAW MIDI learn for your parameters. When the
     /// DAW queries which parameter is assigned to a MIDI CC, this method is
     /// called.
     ///
     /// # Arguments
     /// * `bus_index` - MIDI bus index (usually 0)
-    /// * `channel` - MIDI channel (0-15), or -1 to query all channels
-    /// * `cc` - MIDI CC number (0-127)
+    /// * `channel` - MIDI channel (0-15)
+    /// * `cc` - MIDI CC number (0-127), 128 for channel pressure or 129 for
+    ///   pitch bend
     ///
     /// # Returns
     /// `Some(parameter_id)` if this CC is mapped to a parameter, `None` otherwise.
@@ -1064,23 +1068,19 @@ pub trait Model: Saved + Default + 'static {
     }
 
     // =========================================================================
-    // MIDI CC Configuration (VST3 IMidiMapping hidden parameters)
+    // MIDI CC Configuration
     // =========================================================================
 
-    /// Returns MIDI CC configuration for automatic host mapping.
+    /// The controllers whose last value the plugin reads from the context.
     ///
-    /// Override to enable MIDI CC/pitch bend/aftertouch reception via IMidiMapping.
-    /// The framework will:
-    /// 1. Create hidden parameters for each enabled controller
-    /// 2. Handle IMidiMapping queries from the DAW
-    /// 3. Convert parameter changes to MidiEvents in process_midi()
-    /// 4. Provide direct CC value access via ProcessContext::midi_cc()
+    /// The framework keeps the last value of each controller named here, from
+    /// any channel, for [`ProcessContext::midi_cc()`](crate::ProcessContext::midi_cc).
+    /// Without a config that returns `None`.
     ///
-    /// This solves the VST3 MIDI input problem where most DAWs don't send
-    /// `kLegacyMIDICCOutEvent` for input. Instead, they use the `IMidiMapping`
-    /// interface to map MIDI controllers to parameters.
-    ///
-    /// The controllers are MIDI input: a plugin without `midi_input` (see
+    /// The config has no say in what the plugin receives: every controller,
+    /// the pitch bend and the channel pressure arrive in `process_midi()` on
+    /// their own channel, in every plugin format. They are MIDI input, so a
+    /// plugin without `midi_input` (see
     /// [`Config::midi_input`](crate::Config::midi_input)) gets none of them.
     ///
     /// # Example
@@ -1138,10 +1138,11 @@ pub trait Model: Saved + Default + 'static {
     // MIDI 2.0 Mapping (IMidiMapping2)
     // =========================================================================
 
-    /// Get all MIDI 1.0 CC assignments for bulk query.
+    /// The MIDI 1.0 controllers that are mapped to parameters, as a list.
     ///
-    /// Override to provide mappings for DAW queries. This is more efficient
-    /// than individual `midi_cc_to_parameter` queries when there are many mappings.
+    /// Override this or [`midi_cc_to_parameter`](Self::midi_cc_to_parameter):
+    /// a host gets the same answer from both. A controller that is in neither
+    /// arrives as MIDI.
     ///
     /// Default returns empty slice (no mappings).
     fn midi1_assignments(&self) -> &[Midi1Assignment] {
@@ -1359,7 +1360,7 @@ impl Midi1Assignment {
         }
     }
 
-    /// Create an assignment for the default bus and all channels.
+    /// Create an assignment for the first channel of the default bus.
     pub const fn simple(parameter_id: u32, controller: u8) -> Self {
         Self::new(parameter_id, 0, 0, controller)
     }

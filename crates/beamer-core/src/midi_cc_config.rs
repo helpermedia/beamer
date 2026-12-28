@@ -1,9 +1,12 @@
-//! Static MIDI CC configuration for VST3 IMidiMapping support.
+//! The controllers whose last value a plugin reads from the context.
 //!
 //! This module provides [`MidiCcConfig`], a compile-time configuration type that
-//! specifies which MIDI controllers a plugin wants to receive. `MidiCcConfig`
-//! is pure configuration - the framework handles runtime state internally via
-//! [`MidiCcState`](crate::MidiCcState).
+//! names MIDI controllers. The framework keeps their last values in
+//! [`MidiCcState`](crate::MidiCcState), which the plugin reads via
+//! `ProcessContext::midi_cc()`.
+//!
+//! It has no say in what the plugin receives: with MIDI input every controller
+//! arrives in `process_midi()`, in every plugin format.
 //!
 //! # Usage
 //!
@@ -21,28 +24,8 @@
 //!         //     .with_mod_wheel()
 //!         //     .with_cc(7).with_cc(11).with_cc(64))
 //!     }
-//!
-//!     // No midi_cc field needed!
 //! }
 //! ```
-//!
-//! # The VST3 MIDI Problem (Why This Exists)
-//!
-//! VST3 doesn't have a standard way to receive MIDI CC messages. Most DAWs don't
-//! send `kLegacyMIDICCOutEvent` for input - instead, they expect plugins to use
-//! the `IMidiMapping` interface, which maps MIDI controllers to parameters.
-//!
-//! This module implements the "hidden parameter trick":
-//!
-//! 1. Plugin returns `MidiCcConfig` from `midi_cc_config()` - pure configuration
-//! 2. Framework creates hidden VST3 parameters for each enabled controller
-//! 3. Framework implements `IMidiMapping` to map MIDI CCs to these parameters
-//! 4. When the DAW sends MIDI CC, it becomes a parameter change
-//! 5. Framework converts parameter changes back to `MidiEvent` for `process_midi()`
-//! 6. Plugin can also read current values directly via `ProcessContext::midi_cc()`
-//!
-//! This allows your synth/effect to receive pitch bend, mod wheel, etc. in
-//! DAWs that don't support raw MIDI CC input to VST3 plugins.
 //!
 //! # Const Fn Builder
 //!
@@ -81,12 +64,10 @@ pub mod controller {
 // MidiCcConfig
 // =============================================================================
 
-/// Static configuration for MIDI CC emulation.
+/// The controllers whose last value a plugin reads from the context.
 ///
 /// This is a pure configuration type with no runtime state. Plugin authors
-/// return this from `Plugin::midi_cc_config()` to specify which MIDI controllers
-/// they want to receive. The framework creates and manages runtime state
-/// internally.
+/// return this from `Model::midi_cc_config()`. The framework keeps the values.
 ///
 /// All builder methods are `const fn` for compile-time configuration.
 ///
@@ -226,8 +207,6 @@ impl MidiCcConfig {
     }
 
     /// Enable all standard MIDI CCs (0-127).
-    ///
-    /// **Warning**: This creates 128 hidden parameters. Use sparingly.
     #[inline]
     pub const fn with_all_ccs(mut self) -> Self {
         let mut cc = 0;
